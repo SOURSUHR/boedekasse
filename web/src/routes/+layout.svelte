@@ -4,14 +4,27 @@
 	import { page } from '$app/state';
 	import { auth } from '$lib/auth.svelte';
 	import { onMount } from 'svelte';
+	import Icon from '$lib/Icon.svelte';
+	import InstallPrompt from '$lib/InstallPrompt.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
-	let menuOpen = $state(false);
+	// Når appen har ligget i baggrunden, gen-monteres siden så data hentes på ny
+	let refreshKey = $state(0);
 
-	onMount(async () => {
-		await auth.refresh();
-		ready = true;
+	onMount(() => {
+		auth.refresh().then(() => (ready = true));
+
+		let hiddenAt = 0;
+		const onVisibility = () => {
+			if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+			else if (hiddenAt && Date.now() - hiddenAt > 30_000) {
+				auth.refresh();
+				refreshKey++;
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => document.removeEventListener('visibilitychange', onVisibility);
 	});
 
 	const publicRoutes = ['/login'];
@@ -24,18 +37,25 @@
 		else if (auth.user && path.startsWith('/admin') && !auth.isAdmin) goto('/');
 	});
 
-	$effect(() => {
-		// luk mobilmenuen ved navigation
-		page.url.pathname;
-		menuOpen = false;
-	});
+	type Tab = { href: string; label: string; icon: 'home' | 'list' | 'tag' | 'shield' | 'user' };
+	const tabs = $derived<Tab[]>([
+		{ href: '/', label: 'Oversigt', icon: 'home' },
+		{ href: '/boeder', label: 'Bøder', icon: 'list' },
+		{ href: '/takster', label: 'Takster', icon: 'tag' },
+		...(auth.isAdmin ? [{ href: '/admin', label: 'Admin', icon: 'shield' } as Tab] : []),
+		{ href: '/profil', label: 'Profil', icon: 'user' }
+	]);
 
-	const links = [
-		{ href: '/', label: 'Oversigt' },
-		{ href: '/boeder', label: 'Bøder' },
-		{ href: '/takster', label: 'Bødetakster' },
-		{ href: '/profil', label: 'Min profil' }
+	const titles: [string, string][] = [
+		['/admin/indbetalinger', 'Indbetalinger'],
+		['/admin/spillere', 'Spillere'],
+		['/admin/takster', 'Rediger takster'],
+		['/admin', 'Administration'],
+		['/boeder', 'Bøder'],
+		['/takster', 'Bødetakster'],
+		['/profil', 'Min profil']
 	];
+	const title = $derived(titles.find(([p]) => page.url.pathname.startsWith(p))?.[1] ?? 'Bødekassen');
 
 	function isActive(href: string) {
 		const p = page.url.pathname;
@@ -49,42 +69,57 @@
 </script>
 
 {#if !ready}
-	<div class="loading">Indlæser…</div>
+	<div class="splash">
+		<img src="/icon-192.png" alt="" width="72" height="72" />
+	</div>
 {:else if !auth.user}
 	{@render children()}
 {:else}
 	<header>
 		<div class="bar">
 			<a href="/" class="brand">
-				<span class="logo">kr</span>
-				<span>
+				<img class="logo" src="/icon-192.png" alt="" width="34" height="34" />
+				<span class="brand-text">
 					<strong>Bødekassen</strong>
 					<small>Køge Håndbold · Herresenior</small>
 				</span>
+				<strong class="mobile-title">{title}</strong>
 			</a>
-			<button class="burger" aria-label="Menu" onclick={() => (menuOpen = !menuOpen)}>☰</button>
-			<nav class:open={menuOpen}>
-				{#each links as l (l.href)}
-					<a href={l.href} class:active={isActive(l.href)}>{l.label}</a>
+			<nav class="desktop">
+				{#each tabs as t (t.href)}
+					<a href={t.href} class:active={isActive(t.href)} class:admin={t.icon === 'shield'}>{t.label}</a>
 				{/each}
-				{#if auth.isAdmin}
-					<a href="/admin" class="admin" class:active={isActive('/admin')}>Administration</a>
-				{/if}
 				<button class="logout" onclick={logout}>Log ud</button>
 			</nav>
 		</div>
 	</header>
+
 	<main>
-		{@render children()}
+		<InstallPrompt />
+		{#key refreshKey}
+			{@render children()}
+		{/key}
 	</main>
+
+	<nav class="tabbar" style="--tabs: {tabs.length}">
+		{#each tabs as t (t.href)}
+			<a href={t.href} class:active={isActive(t.href)}>
+				<Icon name={t.icon} />
+				<span>{t.label}</span>
+			</a>
+		{/each}
+	</nav>
 {/if}
 
 <style>
-	.loading {
+	.splash {
 		display: grid;
 		place-items: center;
-		min-height: 100vh;
-		color: var(--muted);
+		min-height: 100dvh;
+		background: var(--navy);
+	}
+	.splash img {
+		border-radius: 18px;
 	}
 	header {
 		background: var(--navy);
@@ -92,15 +127,15 @@
 		position: sticky;
 		top: 0;
 		z-index: 10;
+		padding-top: env(safe-area-inset-top);
 	}
 	.bar {
 		max-width: 1000px;
 		margin: 0 auto;
-		padding: 0.6rem 1rem;
+		padding: 0.6rem max(1rem, env(safe-area-inset-right)) 0.6rem max(1rem, env(safe-area-inset-left));
 		display: flex;
 		align-items: center;
 		gap: 1rem;
-		flex-wrap: wrap;
 	}
 	.brand {
 		display: flex;
@@ -110,7 +145,7 @@
 		text-decoration: none;
 		margin-right: auto;
 	}
-	.brand span:last-child {
+	.brand-text {
 		display: flex;
 		flex-direction: column;
 		line-height: 1.15;
@@ -120,21 +155,18 @@
 		font-size: 0.75rem;
 	}
 	.logo {
-		display: grid;
-		place-items: center;
-		width: 36px;
-		height: 36px;
 		border-radius: 9px;
-		background: #fff;
-		color: var(--navy);
-		font-weight: 800;
 	}
-	nav {
+	.mobile-title {
+		display: none;
+		font-size: 1.05rem;
+	}
+	nav.desktop {
 		display: flex;
 		gap: 0.25rem;
 		align-items: center;
 	}
-	nav a,
+	nav.desktop a,
 	.logout {
 		color: #dfe6f5;
 		text-decoration: none;
@@ -146,42 +178,72 @@
 		border: 0;
 		cursor: pointer;
 	}
-	nav a:hover,
+	nav.desktop a:hover,
 	.logout:hover {
 		background: rgba(255, 255, 255, 0.1);
 		color: #fff;
 	}
-	nav a.active {
+	nav.desktop a.active {
 		background: rgba(255, 255, 255, 0.16);
 		color: #fff;
 	}
-	nav a.admin {
+	nav.desktop a.admin {
 		color: #ffd27a;
 	}
-	.burger {
+
+	.tabbar {
 		display: none;
-		background: none;
-		border: 0;
-		color: #fff;
-		font-size: 1.5rem;
-		cursor: pointer;
 	}
+
 	@media (max-width: 759px) {
-		.burger {
+		nav.desktop,
+		.brand-text {
+			display: none;
+		}
+		.mobile-title {
 			display: block;
 		}
-		nav {
-			display: none;
-			width: 100%;
-			flex-direction: column;
-			align-items: stretch;
+		.bar {
+			padding-top: 0.5rem;
 			padding-bottom: 0.5rem;
 		}
-		nav.open {
-			display: flex;
+		.logo {
+			width: 30px;
+			height: 30px;
+			border-radius: 8px;
 		}
-		.logout {
-			text-align: left;
+		main {
+			padding-bottom: calc(76px + env(safe-area-inset-bottom));
+		}
+		.tabbar {
+			display: grid;
+			grid-template-columns: repeat(var(--tabs), 1fr);
+			position: fixed;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			z-index: 20;
+			background: rgba(255, 255, 255, 0.96);
+			backdrop-filter: blur(10px);
+			-webkit-backdrop-filter: blur(10px);
+			border-top: 1px solid var(--line);
+			padding: 0.35rem env(safe-area-inset-right) calc(0.35rem + env(safe-area-inset-bottom))
+				env(safe-area-inset-left);
+		}
+		.tabbar a {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 0.15rem;
+			padding: 0.3rem 0;
+			color: #8a94a6;
+			text-decoration: none;
+			font-size: 0.7rem;
+			font-weight: 600;
+			-webkit-tap-highlight-color: transparent;
+		}
+		.tabbar a.active {
+			color: var(--navy);
 		}
 	}
 </style>

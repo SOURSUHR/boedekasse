@@ -79,7 +79,7 @@
 </script>
 
 <div class="row">
-	<h1>Bøder</h1>
+	<h1 class="page-title">Bøder</h1>
 	<span class="spacer"></span>
 	{#if auth.isAdmin}<a class="btn" href="/admin">+ Giv bøde</a>{/if}
 </div>
@@ -113,7 +113,25 @@
 	{#if !loading && fines.length === 0}
 		<p class="empty">Ingen bøder fundet.</p>
 	{:else}
-		<div class="table-wrap">
+		<ul class="list only-mobile">
+			{#each fines as f (f.id)}
+				<li>
+					<div>
+						<strong>{f.expand?.player?.name}</strong>
+						<div>
+							<span class="code">{f.expand?.fine_type?.code}</span>
+							{f.expand?.fine_type?.description}{f.quantity > 1 ? ` ×${f.quantity}` : ''}
+						</div>
+						<div class="small muted">{formatDate(f.date)} · {f.points} p{f.comment ? ` · ${f.comment}` : ''}</div>
+					</div>
+					<div class="end">
+						<span class="amount">{formatKr(f.amount)}</span>
+						{#if auth.isAdmin}<button class="btn danger small" onclick={() => remove(f)}>Slet</button>{/if}
+					</div>
+				</li>
+			{/each}
+		</ul>
+		<div class="table-wrap only-desktop">
 			<table>
 				<thead>
 					<tr>

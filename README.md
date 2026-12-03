@@ -1,6 +1,8 @@
 # Bødekassen – Køge Håndbold Herresenior
 
-Webapp til holdets bødekasse. Spillerne logger ind og kan se deres egne bøder og saldo, ranglisten og den officielle prisliste. Bødekasse-administratoren giver bøder, registrerer indbetalinger og administrerer spillere og takster.
+Mobil-app til holdets bødekasse. Spillerne logger ind og kan se deres egne bøder og saldo, ranglisten og den officielle prisliste. Bødekasse-administratoren giver bøder, registrerer indbetalinger og administrerer spillere og takster.
+
+Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPhone og Android, åbner i fuld skærm med eget ikon og bundmenu, og kræver ingen App Store.
 
 **Teknologi:** [PocketBase](https://pocketbase.io) (database, login, API) + [SvelteKit](https://svelte.dev) (Svelte 5, bygget som SPA og serveret af PocketBase).
 
@@ -22,6 +24,17 @@ Webapp til holdets bødekasse. Spillerne logger ind og kan se deres egne bøder 
 - Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
 - **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
+
+## Installér appen på mobilen
+
+Åbn appens adresse i telefonens browser og log ind:
+
+- **iPhone (Safari):** Tryk på **Del**-knappen → **Føj til hjemmeskærm**.
+- **Android (Chrome):** Tryk **Installer** i banneret øverst i appen (eller menuen ⋮ → **Installer app**).
+
+Herefter ligger *Bødekassen* som et ikon på hjemmeskærmen. Appen husker login og henter nye data, når den åbnes igen.
+
+> Installation kræver at appen serveres over **HTTPS** (fx bag Caddy/Nginx eller en hosting med automatisk certifikat). Lokalt virker `localhost`.
 
 ## Bødetakster
 

@@ -3,6 +3,12 @@
 	import { auth } from '$lib/auth.svelte';
 	import type { Payment, Balance } from '$lib/types';
 	import { formatKr, formatDate, errorMessage } from '$lib/format';
+	import { goto } from '$app/navigation';
+
+	function logout() {
+		auth.logout();
+		goto('/login');
+	}
 
 	let name = $state(auth.user?.name ?? '');
 	let nameMsg = $state<{ ok: boolean; text: string } | null>(null);
@@ -59,7 +65,7 @@
 	}
 </script>
 
-<h1>Min profil</h1>
+<h1 class="page-title">Min profil</h1>
 
 <div class="grid cols-2">
 	<div>
@@ -120,7 +126,14 @@
 	</section>
 </div>
 
+<button class="btn secondary logout only-mobile" onclick={logout}>Log ud</button>
+
 <style>
+	.logout {
+		width: 100%;
+		margin-top: 0.5rem;
+		color: var(--red);
+	}
 	.sub {
 		margin-top: 1.25rem;
 		font-size: 1rem;

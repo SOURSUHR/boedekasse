@@ -89,7 +89,7 @@
 {#if loading}
 	<p class="muted">Indlæser…</p>
 {:else}
-	<div class="grid cols-3">
+	<div class="grid cols-3 stats">
 		<div class="card stat mine">
 			<span class="label">Du skylder</span>
 			<span class="value" class:red={(me?.balance ?? 0) > 0} class:green={(me?.balance ?? 0) <= 0}>
@@ -194,6 +194,18 @@
 {/if}
 
 <style>
+	@media (max-width: 759px) {
+		.stats {
+			grid-template-columns: 1fr 1fr;
+			gap: 0.75rem;
+		}
+		.stats .mine {
+			grid-column: 1 / -1;
+		}
+		.stats .card:not(.mine) .value {
+			font-size: 1.2rem;
+		}
+	}
 	.mine {
 		border-left: 4px solid var(--navy);
 	}

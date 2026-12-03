@@ -27,7 +27,7 @@
 <div class="wrap">
 	<div class="card box">
 		<div class="head">
-			<span class="logo">kr</span>
+			<img class="logo" src="/icon-192.png" alt="" width="64" height="64" />
 			<h1>Bødekassen</h1>
 			<p class="muted">Køge Håndbold · Herresenior</p>
 		</div>
@@ -49,10 +49,11 @@
 
 <style>
 	.wrap {
-		min-height: 100vh;
+		min-height: 100dvh;
 		display: grid;
 		place-items: center;
 		padding: 1rem;
+		padding-top: calc(1rem + env(safe-area-inset-top));
 		background: linear-gradient(160deg, var(--navy) 0%, var(--navy-2) 55%, var(--bg) 55%);
 	}
 	.box {
@@ -71,15 +72,7 @@
 		margin: 0;
 	}
 	.logo {
-		display: inline-grid;
-		place-items: center;
-		width: 52px;
-		height: 52px;
-		border-radius: 14px;
-		background: var(--navy);
-		color: #fff;
-		font-weight: 800;
-		font-size: 1.3rem;
+		border-radius: 16px;
 	}
 	.center {
 		text-align: center;
