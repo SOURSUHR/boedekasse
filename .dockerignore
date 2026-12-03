@@ -1,0 +1,6 @@
+web/node_modules
+web/.svelte-kit
+web/build
+pocketbase/pocketbase
+pocketbase/pb_data
+pocketbase/pb_public

@@ -1,0 +1,170 @@
+<script lang="ts">
+	import { pb } from '$lib/pb';
+	import { auth } from '$lib/auth.svelte';
+	import type { Fine, User } from '$lib/types';
+	import { formatKr, formatDate, periodLabels, periodStart, toPbDate, errorMessage, type Period } from '$lib/format';
+
+	const PER_PAGE = 50;
+
+	let players = $state<User[]>([]);
+	let fines = $state<Fine[]>([]);
+	let page = $state(1);
+	let totalItems = $state(0);
+	let loading = $state(false);
+	let error = $state('');
+
+	let player = $state('');
+	let period = $state<Period>('season');
+
+	$effect(() => {
+		pb.collection('users')
+			.getFullList<User>({ sort: 'name', fields: 'id,name,active' })
+			.then((u) => (players = u));
+	});
+
+	function buildFilter() {
+		const parts: string[] = [];
+		const params: Record<string, string> = {};
+		if (player) {
+			parts.push('player = {:player}');
+			params.player = player;
+		}
+		const start = periodStart(period);
+		if (start) {
+			parts.push('date >= {:start}');
+			params.start = toPbDate(start);
+		}
+		return parts.length ? pb.filter(parts.join(' && '), params) : '';
+	}
+
+	async function load(reset = true) {
+		loading = true;
+		error = '';
+		try {
+			const p = reset ? 1 : page + 1;
+			const res = await pb.collection('fines').getList<Fine>(p, PER_PAGE, {
+				filter: buildFilter(),
+				sort: '-date,-created',
+				expand: 'player,fine_type,issued_by'
+			});
+			fines = reset ? res.items : [...fines, ...res.items];
+			page = p;
+			totalItems = res.totalItems;
+		} catch (err) {
+			error = errorMessage(err);
+		} finally {
+			loading = false;
+		}
+	}
+
+	$effect(() => {
+		// genindlæs når filtrene ændres
+		player;
+		period;
+		load(true);
+	});
+
+	async function remove(f: Fine) {
+		if (!confirm(`Slet bøden "${f.expand?.fine_type?.description}" til ${f.expand?.player?.name}?`)) return;
+		try {
+			await pb.collection('fines').delete(f.id);
+			fines = fines.filter((x) => x.id !== f.id);
+			totalItems -= 1;
+		} catch (err) {
+			alert(errorMessage(err));
+		}
+	}
+
+	const shownSum = $derived(fines.reduce((s, f) => s + f.amount, 0));
+</script>
+
+<div class="row">
+	<h1>Bøder</h1>
+	<span class="spacer"></span>
+	{#if auth.isAdmin}<a class="btn" href="/admin">+ Giv bøde</a>{/if}
+</div>
+
+<div class="card filters">
+	<label>
+		Spiller
+		<select bind:value={player}>
+			<option value="">Alle spillere</option>
+			{#if auth.user}<option value={auth.user.id}>Mig selv</option>{/if}
+			{#each players as p (p.id)}
+				<option value={p.id}>{p.name}{p.active ? '' : ' (inaktiv)'}</option>
+			{/each}
+		</select>
+	</label>
+	<label>
+		Periode
+		<select bind:value={period}>
+			{#each Object.entries(periodLabels) as [k, l] (k)}
+				<option value={k}>{l}</option>
+			{/each}
+		</select>
+	</label>
+</div>
+
+<div class="card">
+	{#if error}<div class="alert error">{error}</div>{/if}
+	<p class="small muted">
+		{totalItems} bøder{fines.length < totalItems ? ` (viser ${fines.length})` : ''} · {formatKr(shownSum)}
+	</p>
+	{#if !loading && fines.length === 0}
+		<p class="empty">Ingen bøder fundet.</p>
+	{:else}
+		<div class="table-wrap">
+			<table>
+				<thead>
+					<tr>
+						<th>Dato</th>
+						<th>Spiller</th>
+						<th>Bøde</th>
+						<th class="right">Point</th>
+						<th class="right">Beløb</th>
+						{#if auth.isAdmin}<th></th>{/if}
+					</tr>
+				</thead>
+				<tbody>
+					{#each fines as f (f.id)}
+						<tr>
+							<td class="nowrap">{formatDate(f.date)}</td>
+							<td>{f.expand?.player?.name}</td>
+							<td>
+								<span class="code">{f.expand?.fine_type?.code}</span>
+								{f.expand?.fine_type?.description}
+								{#if f.quantity > 1}<span class="badge">×{f.quantity}</span>{/if}
+								{#if f.comment}<div class="small muted">{f.comment}</div>{/if}
+							</td>
+							<td class="right">{f.points}</td>
+							<td class="right amount">{formatKr(f.amount)}</td>
+							{#if auth.isAdmin}
+								<td class="right"><button class="btn danger small" onclick={() => remove(f)}>Slet</button></td>
+							{/if}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+		{#if fines.length < totalItems}
+			<div class="more">
+				<button class="btn secondary" disabled={loading} onclick={() => load(false)}>Vis flere</button>
+			</div>
+		{/if}
+	{/if}
+</div>
+
+<style>
+	.filters {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.75rem;
+	}
+	.nowrap {
+		white-space: nowrap;
+	}
+	.more {
+		text-align: center;
+		margin-top: 1rem;
+	}
+</style>

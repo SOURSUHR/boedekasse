@@ -1,0 +1,327 @@
+:root {
+	--navy: #1f3864;
+	--navy-2: #2b4a80;
+	--blue: #2348c2;
+	--bg: #f3f5f9;
+	--card: #ffffff;
+	--text: #1b2333;
+	--muted: #667085;
+	--line: #e3e7ef;
+	--red: #c62828;
+	--green: #1e7d45;
+	--amber: #b26a00;
+	--radius: 12px;
+	--shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+	font-family:
+		system-ui,
+		-apple-system,
+		'Segoe UI',
+		Roboto,
+		Arial,
+		sans-serif;
+	color: var(--text);
+	background: var(--bg);
+	-webkit-text-size-adjust: 100%;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-height: 100vh;
+}
+
+a {
+	color: var(--blue);
+}
+
+h1,
+h2,
+h3 {
+	margin: 0 0 0.75rem;
+	line-height: 1.2;
+}
+
+h1 {
+	font-size: 1.5rem;
+}
+h2 {
+	font-size: 1.15rem;
+}
+
+main {
+	max-width: 1000px;
+	margin: 0 auto;
+	padding: 1rem;
+}
+
+.card {
+	background: var(--card);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	padding: 1rem;
+	margin-bottom: 1rem;
+}
+
+.grid {
+	display: grid;
+	gap: 1rem;
+	margin-bottom: 1rem;
+}
+.grid > .card,
+.grid > div > .card:last-child {
+	margin-bottom: 0;
+}
+
+@media (min-width: 760px) {
+	.grid.cols-2 {
+		grid-template-columns: 1fr 1fr;
+	}
+	.grid.cols-3 {
+		grid-template-columns: repeat(3, 1fr);
+	}
+}
+
+.stat {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+.stat .label {
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+.stat .value {
+	font-size: 1.6rem;
+	font-weight: 700;
+}
+
+.muted {
+	color: var(--muted);
+}
+.small {
+	font-size: 0.85rem;
+}
+.red {
+	color: var(--red);
+}
+.green {
+	color: var(--green);
+}
+.amount {
+	color: var(--blue);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.right {
+	text-align: right;
+}
+.row {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.spacer {
+	flex: 1;
+}
+
+/* Tabeller */
+.table-wrap {
+	overflow-x: auto;
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.95rem;
+}
+th,
+td {
+	padding: 0.5rem 0.6rem;
+	border-bottom: 1px solid var(--line);
+	text-align: left;
+	vertical-align: top;
+}
+th {
+	font-size: 0.8rem;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	color: var(--muted);
+	font-weight: 600;
+}
+tbody tr:hover {
+	background: #f8faff;
+}
+
+/* Formularer */
+label {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+	font-size: 0.9rem;
+	font-weight: 600;
+}
+input,
+select,
+textarea,
+button {
+	font: inherit;
+}
+input:not([type='checkbox']),
+select,
+textarea {
+	padding: 0.6rem 0.7rem;
+	border: 1px solid #cfd5e1;
+	border-radius: 8px;
+	background: #fff;
+	width: 100%;
+	font-weight: 400;
+}
+input:focus,
+select:focus,
+textarea:focus {
+	outline: 2px solid var(--blue);
+	outline-offset: -1px;
+	border-color: transparent;
+}
+.check {
+	flex-direction: row;
+	align-items: center;
+	font-weight: 500;
+}
+form.stack,
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 0.8rem;
+}
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	padding: 0.6rem 1rem;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	background: var(--navy);
+	color: #fff;
+	font-weight: 600;
+	cursor: pointer;
+	text-decoration: none;
+}
+.btn:hover {
+	background: var(--navy-2);
+}
+.btn:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+.btn.secondary {
+	background: #fff;
+	color: var(--navy);
+	border-color: #cfd5e1;
+}
+.btn.secondary:hover {
+	background: #f1f4fa;
+}
+.btn.danger {
+	background: #fff;
+	color: var(--red);
+	border-color: #f0c4c4;
+}
+.btn.danger:hover {
+	background: #fdf1f1;
+}
+.btn.small {
+	padding: 0.3rem 0.6rem;
+	font-size: 0.85rem;
+}
+
+/* Fanevælger */
+.tabs {
+	display: inline-flex;
+	background: #e8ecf4;
+	border-radius: 999px;
+	padding: 3px;
+	gap: 2px;
+}
+.tabs button {
+	border: 0;
+	background: transparent;
+	padding: 0.35rem 0.8rem;
+	border-radius: 999px;
+	cursor: pointer;
+	font-size: 0.85rem;
+	font-weight: 600;
+	color: var(--muted);
+}
+.tabs button.active {
+	background: #fff;
+	color: var(--navy);
+	box-shadow: var(--shadow);
+}
+
+.badge {
+	display: inline-block;
+	padding: 0.1rem 0.5rem;
+	border-radius: 999px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	background: #e8ecf4;
+	color: var(--navy);
+	white-space: nowrap;
+}
+.badge.Øl {
+	background: #fff3d6;
+	color: #8a5a00;
+}
+.badge.Fest {
+	background: #f3e3ff;
+	color: #6a2c99;
+}
+.badge.Sæson {
+	background: #dff3e8;
+	color: #1e6b40;
+}
+.badge.admin {
+	background: #dfe7ff;
+	color: var(--blue);
+}
+
+.code {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.alert {
+	padding: 0.7rem 0.9rem;
+	border-radius: 8px;
+	font-size: 0.9rem;
+}
+.alert.error {
+	background: #fdecec;
+	color: var(--red);
+}
+.alert.success {
+	background: #e7f6ed;
+	color: var(--green);
+}
+
+.empty {
+	color: var(--muted);
+	text-align: center;
+	padding: 1.5rem 0.5rem;
+}
+
+/* Rangliste */
+.rank {
+	width: 2rem;
+	font-weight: 700;
+	color: var(--muted);
+}
+.rank.top {
+	color: var(--amber);
+}

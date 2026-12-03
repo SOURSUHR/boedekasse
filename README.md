@@ -1,0 +1,119 @@
+# Bødekassen – Køge Håndbold Herresenior
+
+Webapp til holdets bødekasse. Spillerne logger ind og kan se deres egne bøder og saldo, ranglisten og den officielle prisliste. Bødekasse-administratoren giver bøder, registrerer indbetalinger og administrerer spillere og takster.
+
+**Teknologi:** [PocketBase](https://pocketbase.io) (database, login, API) + [SvelteKit](https://svelte.dev) (Svelte 5, bygget som SPA og serveret af PocketBase).
+
+## Funktioner
+
+**Alle spillere**
+- Login med e-mail og adgangskode
+- Oversigt: egen saldo, bødekassens total, udestående beløb
+- Rangliste på point eller beløb – denne måned, sæson (1. aug–31. jul) eller alle tider
+- Seneste bøder og skyldnerliste
+- Alle bøder med filtre (spiller, periode)
+- Officiel prisliste (bødetakster)
+- Profil: ret navn, skift adgangskode, se egne indbetalinger
+
+**Bødekasse-administrator**
+- Giv bøde til én eller flere spillere på én gang (med antal for takster "pr. gang", "pr. påbegyndt 5 min", "pr. udvisning")
+- Registrér indbetalinger (MobilePay, kontant m.m.) – "Betal"-knap udfylder skyldigt beløb
+- Opret, redigér og deaktivér spillere; tildel admin-rolle; nulstil adgangskode
+- Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
+- Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
+- **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
+
+## Bødetakster
+
+Seedes automatisk ved første opstart (fra den officielle prisliste):
+
+| Kode | Kategori | Bøde | Beløb | Point | Bemærkning |
+|---|---|---|---|---|---|
+| Ø01 | Øl | For sent til træning (>5 min) | 10 kr | 1 | Pr. påbegyndt 5 min |
+| Ø02 | Øl | For sent til kamp (>5 min) | 20 kr | 2 | Pr. påbegyndt 5 min |
+| Ø03 | Øl | Glemt udstyr (skiftetøj/sko) | 25 kr | 1 | |
+| Ø04 | Øl | Udeblivelse uden afbud (træning) | 100 kr | 2 | |
+| Ø05 | Øl | Rødt kort | 100 kr | 4 | |
+| Ø06 | Øl | 2-minutters udvisning for brok | 50 kr | 2 | Pr. udvisning |
+| Ø07 | Øl | Brændt straffe | 20 kr | 2 | |
+| Ø08 | Øl | For lille håndklæde (skal nå rundt om kroppen) | 50 kr | 2 | |
+| Ø09 | Øl | Ølsjusk | 25 kr | 1 | |
+| Ø10 | Øl | Bold i loft | 10 kr | 1 | Pr. gang |
+| Ø11 | Øl | Tabt fodboldkamp | 20 kr | 2 | |
+| Ø12 | Øl | Afbud efter kl 12 på træningsdag | 50 kr | 3 | |
+| Ø13 | Øl | Udeblivelse uden afbud (Kamp) | 500 kr | 5 | + en ramme øl |
+| Ø14 | Øl | Afbud på kampdag | 100 kr | 3 | |
+| Ø15 | Øl | Træde på kamptøj | 50 kr | 2 | |
+| Ø16 | Øl | Kongestuds, ankelstrømper, grebet ud | 50 kr | 3 | |
+| F01 | Fest | Nik og Jay bøde | 100 kr | 4 | F.eks. Kasket til træning m.v. |
+| F02 | Fest | Månedens Legende | 75 kr | 3 | |
+| F03 | Fest | Månedens duks | 75 kr | 2 | Færreste bøder på en måned i beløb |
+| S01 | Sæson | Sæsonbidrag øl | 100 kr | 0 | Månedligt automatisk |
+
+Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 30 kr / 3 point).
+
+## Projektstruktur
+
+```
+pocketbase/
+  pb_migrations/   # datamodel, adgangsregler og seed af takster
+  pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoint
+web/               # SvelteKit-frontend (SPA)
+Dockerfile         # samlet image: PocketBase + bygget frontend
+```
+
+### Datamodel
+
+| Collection | Indhold |
+|---|---|
+| `users` | Spillere (auth). Ekstra felter: `role` (`player`/`admin`), `active`, `number` |
+| `fine_types` | Bødetakster |
+| `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
+| `payments` | Indbetalinger |
+| `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
+
+### Adgangsregler
+
+- Alle indloggede kan se spillere, takster, bøder og saldi (gennemsigtighed er en del af det sjove).
+- Indbetalinger kan kun ses af administratoren og spilleren selv.
+- Kun brugere med `role = admin` kan oprette/ændre/slette bøder, indbetalinger, takster og spillere.
+- En spiller kan selv ændre navn og adgangskode, men ikke sin rolle eller aktiv-status.
+
+## Kom i gang lokalt
+
+Kræver Node 20+ og [PocketBase](https://pocketbase.io/docs/) v0.40 (læg `pocketbase`-binæren i mappen `pocketbase/`).
+
+```bash
+# 1) Start PocketBase – første opstart opretter datamodel, takster og første admin
+cd pocketbase
+BK_ADMIN_EMAIL=kasserer@example.dk BK_ADMIN_PASSWORD='skift-mig-123' BK_ADMIN_NAME='Kasserer' \
+  ./pocketbase serve
+
+# 2) Start frontenden (i et andet terminalvindue) – API kaldes via Vite-proxy
+cd web
+npm install
+npm run dev
+```
+
+Åbn http://localhost:5173 og log ind med admin-brugeren. Opret derefter spillerne under **Administration → Spillere**.
+
+> Admin-variablerne bruges kun første gang (når migrationen køres). Man kan også oprette en bruger i PocketBase-dashboardet (http://127.0.0.1:8090/_/) og sætte `role` til `admin`.
+
+## Produktion
+
+Frontenden bygges til statiske filer, som PocketBase serverer – så der kun er én proces at drifte:
+
+```bash
+cd web && npm run build:pb     # bygger og kopierer til pocketbase/pb_public
+cd ../pocketbase && ./pocketbase serve --http=0.0.0.0:8090
+```
+
+Eller med Docker:
+
+```bash
+docker build -t boedekasse .
+docker run -p 8080:8080 -v boedekasse_data:/pb/pb_data \
+  -e BK_ADMIN_EMAIL=kasserer@example.dk -e BK_ADMIN_PASSWORD='skift-mig-123' boedekasse
+```
+
+Husk at tage backup af `pb_data` (kan også sættes op i PocketBase-dashboardet). Frontenden kan alternativt hostes separat – sæt da `PUBLIC_PB_URL` til PocketBase-adressen ved build.

@@ -1,0 +1,61 @@
+import type { RecordModel } from 'pocketbase';
+
+export type Role = 'player' | 'admin';
+
+export interface User extends RecordModel {
+	email: string;
+	name: string;
+	role: Role;
+	active: boolean;
+	number: number;
+	avatar: string;
+}
+
+export interface FineTypeData {
+	code: string;
+	category: 'Øl' | 'Fest' | 'Sæson';
+	description: string;
+	amount: number;
+	points: number;
+	note: string;
+	per_unit: boolean;
+	unit_label: string;
+	auto_monthly: boolean;
+	active: boolean;
+	sort: number;
+}
+
+export interface FineType extends RecordModel, FineTypeData {}
+
+export interface Fine extends RecordModel {
+	player: string;
+	fine_type: string;
+	quantity: number;
+	amount: number;
+	points: number;
+	date: string;
+	comment: string;
+	issued_by: string;
+	expand?: { player?: User; fine_type?: FineType; issued_by?: User };
+}
+
+export interface Payment extends RecordModel {
+	player: string;
+	amount: number;
+	date: string;
+	method: string;
+	note: string;
+	registered_by: string;
+	expand?: { player?: User; registered_by?: User };
+}
+
+export interface Balance extends RecordModel {
+	name: string;
+	number: number;
+	active: boolean;
+	fines_total: number;
+	points_total: number;
+	fines_count: number;
+	paid_total: number;
+	balance: number;
+}

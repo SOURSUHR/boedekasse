@@ -1,0 +1,227 @@
+<script lang="ts">
+	import { pb } from '$lib/pb';
+	import { auth } from '$lib/auth.svelte';
+	import type { Balance, Fine } from '$lib/types';
+	import {
+		formatKr,
+		formatDate,
+		periodLabels,
+		periodStart,
+		toPbDate,
+		seasonLabel,
+		type Period
+	} from '$lib/format';
+
+	let balances = $state<Balance[]>([]);
+	let periodFines = $state<Fine[]>([]);
+	let recent = $state<Fine[]>([]);
+	let loading = $state(true);
+
+	let period = $state<Period>('season');
+	let metric = $state<'points' | 'amount'>('points');
+
+	async function loadBase() {
+		const [b, r] = await Promise.all([
+			pb.collection('balances').getFullList<Balance>({ sort: 'name' }),
+			pb.collection('fines').getList<Fine>(1, 8, { sort: '-date,-created', expand: 'player,fine_type' })
+		]);
+		balances = b;
+		recent = r.items;
+	}
+
+	async function loadPeriod(p: Period) {
+		const start = periodStart(p);
+		if (!start) {
+			periodFines = [];
+			return;
+		}
+		periodFines = await pb.collection('fines').getFullList<Fine>({
+			filter: pb.filter('date >= {:start}', { start: toPbDate(start) }),
+			fields: 'player,amount,points'
+		});
+	}
+
+	$effect(() => {
+		loadBase().finally(() => (loading = false));
+	});
+
+	$effect(() => {
+		loadPeriod(period);
+	});
+
+	const me = $derived(balances.find((b) => b.id === auth.user?.id));
+
+	const totals = $derived({
+		fines: balances.reduce((s, b) => s + b.fines_total, 0),
+		paid: balances.reduce((s, b) => s + b.paid_total, 0),
+		outstanding: balances.reduce((s, b) => s + Math.max(0, b.balance), 0)
+	});
+
+	const leaderboard = $derived.by(() => {
+		const rows = new Map<string, { id: string; name: string; points: number; amount: number; count: number }>();
+		for (const b of balances) {
+			if (!b.active) continue;
+			rows.set(b.id, { id: b.id, name: b.name, points: 0, amount: 0, count: 0 });
+		}
+		if (period === 'all') {
+			for (const b of balances) {
+				const r = rows.get(b.id);
+				if (r) Object.assign(r, { points: b.points_total, amount: b.fines_total, count: b.fines_count });
+			}
+		} else {
+			for (const f of periodFines) {
+				const r = rows.get(f.player);
+				if (!r) continue;
+				r.points += f.points;
+				r.amount += f.amount;
+				r.count += 1;
+			}
+		}
+		const key = metric;
+		return [...rows.values()].sort((a, b) => b[key] - a[key] || b.count - a.count || a.name.localeCompare(b.name));
+	});
+
+	const debtors = $derived(balances.filter((b) => b.balance > 0).sort((a, b) => b.balance - a.balance));
+</script>
+
+<h1>Hej {auth.user?.name?.split(' ')[0] || 'spiller'} 👋</h1>
+
+{#if loading}
+	<p class="muted">Indlæser…</p>
+{:else}
+	<div class="grid cols-3">
+		<div class="card stat mine">
+			<span class="label">Du skylder</span>
+			<span class="value" class:red={(me?.balance ?? 0) > 0} class:green={(me?.balance ?? 0) <= 0}>
+				{formatKr(Math.max(0, me?.balance ?? 0))}
+			</span>
+			<span class="small muted">
+				{me?.fines_count ?? 0} bøder · {me?.points_total ?? 0} point · betalt {formatKr(me?.paid_total ?? 0)}
+			</span>
+		</div>
+		<div class="card stat">
+			<span class="label">Bødekassen i alt</span>
+			<span class="value">{formatKr(totals.fines)}</span>
+			<span class="small muted">Indbetalt: {formatKr(totals.paid)}</span>
+		</div>
+		<div class="card stat">
+			<span class="label">Udestående</span>
+			<span class="value red">{formatKr(totals.outstanding)}</span>
+			<span class="small muted">{debtors.length} spillere skylder penge</span>
+		</div>
+	</div>
+
+	<div class="grid cols-2">
+		<section class="card">
+			<div class="row head">
+				<h2>Rangliste</h2>
+				<span class="spacer"></span>
+				<div class="tabs">
+					<button class:active={metric === 'points'} onclick={() => (metric = 'points')}>Point</button>
+					<button class:active={metric === 'amount'} onclick={() => (metric = 'amount')}>Beløb</button>
+				</div>
+			</div>
+			<div class="tabs period">
+				{#each Object.entries(periodLabels) as [key, label] (key)}
+					<button class:active={period === key} onclick={() => (period = key as Period)}>
+						{key === 'season' ? `${label} ${seasonLabel()}` : label}
+					</button>
+				{/each}
+			</div>
+			{#if leaderboard.length === 0}
+				<p class="empty">Ingen spillere endnu.</p>
+			{:else}
+				<table>
+					<tbody>
+						{#each leaderboard as r, i (r.id)}
+							<tr class:me={r.id === auth.user?.id}>
+								<td class="rank" class:top={i < 3 && r[metric] > 0}>
+									{i === 0 && r[metric] > 0 ? '🏆' : i + 1}
+								</td>
+								<td>{r.name}</td>
+								<td class="right muted small">{r.count} stk.</td>
+								<td class="right"><strong>{metric === 'points' ? `${r.points} p` : formatKr(r.amount)}</strong></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+		</section>
+
+		<div>
+			<section class="card">
+				<h2>Seneste bøder</h2>
+				{#if recent.length === 0}
+					<p class="empty">Ingen bøder endnu – endnu…</p>
+				{:else}
+					<ul class="feed">
+						{#each recent as f (f.id)}
+							<li>
+								<div>
+									<strong>{f.expand?.player?.name}</strong>
+									<span class="muted">· {f.expand?.fine_type?.description}{f.quantity > 1 ? ` ×${f.quantity}` : ''}</span>
+									<div class="small muted">
+										{formatDate(f.date)}{f.comment ? ` · ${f.comment}` : ''}
+									</div>
+								</div>
+								<span class="amount">{formatKr(f.amount)}</span>
+							</li>
+						{/each}
+					</ul>
+					<a href="/boeder" class="small">Se alle bøder →</a>
+				{/if}
+			</section>
+
+			<section class="card">
+				<h2>Skyldnerlisten</h2>
+				{#if debtors.length === 0}
+					<p class="empty">Alle har betalt. Imponerende! 🍺</p>
+				{:else}
+					<table>
+						<tbody>
+							{#each debtors as d (d.id)}
+								<tr class:me={d.id === auth.user?.id}>
+									<td>{d.name}</td>
+									<td class="right red"><strong>{formatKr(d.balance)}</strong></td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				{/if}
+			</section>
+		</div>
+	</div>
+{/if}
+
+<style>
+	.mine {
+		border-left: 4px solid var(--navy);
+	}
+	.head {
+		margin-bottom: 0.5rem;
+	}
+	.head h2 {
+		margin: 0;
+	}
+	.period {
+		margin-bottom: 0.75rem;
+	}
+	tr.me td {
+		background: #eef3ff;
+	}
+	.feed {
+		list-style: none;
+		margin: 0 0 0.75rem;
+		padding: 0;
+	}
+	.feed li {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.55rem 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.feed li:last-child {
+		border-bottom: 0;
+	}
+</style>
