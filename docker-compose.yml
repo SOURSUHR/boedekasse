@@ -1,0 +1,20 @@
+# Til Dokploy (Compose) eller lokal kørsel: docker compose up -d --build
+services:
+  boedekasse:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      # Bruges kun ved allerførste opstart til at oprette bødekasse-administratoren
+      BK_ADMIN_EMAIL: ${BK_ADMIN_EMAIL:-}
+      BK_ADMIN_PASSWORD: ${BK_ADMIN_PASSWORD:-}
+      BK_ADMIN_NAME: ${BK_ADMIN_NAME:-Bødekasse-admin}
+      # PocketBase-dashboard (/_/) – oprettes kun hvis der ikke findes en superuser
+      PB_SUPERUSER_EMAIL: ${PB_SUPERUSER_EMAIL:-}
+      PB_SUPERUSER_PASSWORD: ${PB_SUPERUSER_PASSWORD:-}
+    volumes:
+      - pb_data:/pb/pb_data
+
+volumes:
+  pb_data:

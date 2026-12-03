@@ -122,6 +122,35 @@ npm run dev
 
 > Admin-variablerne bruges kun første gang (når migrationen køres). Man kan også oprette en bruger i PocketBase-dashboardet (http://127.0.0.1:8090/_/) og sætte `role` til `admin`.
 
+## Deploy på Dokploy
+
+Repoet indeholder en `Dockerfile` (PocketBase + bygget frontend i ét image på ca. 60 MB, amd64 og arm64) og en `docker-compose.yml`. Den nemmeste vej er en **Application** i Dokploy:
+
+1. **Opret applikationen:** *Projects → (dit projekt) → Create Service → Application*, fx med navnet `boedekasse`.
+2. **Kilde:** Vælg GitHub-repoet `soursuhr/boedekasse` og den branch, der skal deployes.
+3. **Build Type:** `Dockerfile`, med Dockerfile Path `Dockerfile`.
+4. **Environment:** Sæt variablerne til første opstart:
+   ```
+   BK_ADMIN_EMAIL=kasserer@eksempel.dk
+   BK_ADMIN_PASSWORD=<stærk adgangskode>
+   BK_ADMIN_NAME=Kasserer
+   PB_SUPERUSER_EMAIL=it@eksempel.dk
+   PB_SUPERUSER_PASSWORD=<anden stærk adgangskode>
+   ```
+   `BK_ADMIN_*` opretter bødekasse-administratoren (login i appen). `PB_SUPERUSER_*` giver adgang til PocketBase-dashboardet på `/_/`. Begge bruges kun, hvis brugerne ikke findes i forvejen, så variablerne kan fjernes igen efter første deploy.
+5. **Advanced → Volumes:** Tilføj et *Volume Mount* med navnet `boedekasse-data` og Mount Path `/pb/pb_data`.
+   **Vigtigt:** Uden det mistes alle bøder ved næste deploy.
+6. **Domains:** Tilføj jeres domæne (fx `boeder.koge-hb.dk`) med Container Port `8080`, HTTPS slået til og certifikat `Let's Encrypt`. Peg domænets DNS (A-record) på Dokploy-serverens IP.
+   **HTTPS er påkrævet**, for at appen kan installeres på mobilen.
+7. Tryk **Deploy**. Dokploy venter på containerens healthcheck (`/api/health`).
+8. Åbn domænet, log ind som administrator og opret spillerne under *Administration → Spillere*.
+
+**Opdateringer:** Slå *Auto Deploy* til, så Dokploy deployer automatisk ved push. Databasemigrationer køres automatisk, når containeren starter.
+
+**Backup:** Tag backup af volumen `/pb/pb_data`. Det kan gøres i PocketBase-dashboardet under *Settings → Backups*, eventuelt til S3. Alternativt med Dokploys volume-backups, hvis jeres version har dem.
+
+**Docker Compose i stedet:** Man kan også vælge *Create Service → Compose* og bruge `docker-compose.yml`. Sæt de samme miljøvariabler, og tilføj domænet på servicen `boedekasse` med port `8080`.
+
 ## Produktion
 
 Frontenden bygges til statiske filer, som PocketBase serverer – så der kun er én proces at drifte:
@@ -137,6 +166,8 @@ Eller med Docker:
 docker build -t boedekasse .
 docker run -p 8080:8080 -v boedekasse_data:/pb/pb_data \
   -e BK_ADMIN_EMAIL=kasserer@example.dk -e BK_ADMIN_PASSWORD='skift-mig-123' boedekasse
+# eller
+docker compose up -d --build
 ```
 
 Husk at tage backup af `pb_data` (kan også sættes op i PocketBase-dashboardet). Frontenden kan alternativt hostes separat – sæt da `PUBLIC_PB_URL` til PocketBase-adressen ved build.
