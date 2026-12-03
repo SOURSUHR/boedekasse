@@ -2,6 +2,7 @@
 	import { pb } from '$lib/pb';
 	import { auth } from '$lib/auth.svelte';
 	import type { Balance, Fine } from '$lib/types';
+	import PayMobilePay from '$lib/PayMobilePay.svelte';
 	import {
 		formatKr,
 		formatDate,
@@ -98,6 +99,7 @@
 			<span class="small muted">
 				{me?.fines_count ?? 0} bøder · {me?.points_total ?? 0} point · betalt {formatKr(me?.paid_total ?? 0)}
 			</span>
+			<PayMobilePay amount={Math.max(0, me?.balance ?? 0)} />
 		</div>
 		<div class="card stat">
 			<span class="label">Bødekassen i alt</span>

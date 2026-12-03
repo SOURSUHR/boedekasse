@@ -4,6 +4,7 @@
 	import type { Payment, Balance } from '$lib/types';
 	import { formatKr, formatDate, errorMessage } from '$lib/format';
 	import { goto } from '$app/navigation';
+	import PayMobilePay from '$lib/PayMobilePay.svelte';
 
 	function logout() {
 		auth.logout();
@@ -107,6 +108,7 @@
 					</tr>
 				</tbody>
 			</table>
+			<PayMobilePay amount={Math.max(0, balance.balance)} />
 		{/if}
 		<h3 class="sub">Mine indbetalinger</h3>
 		{#if payments.length === 0}

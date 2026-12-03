@@ -59,3 +59,9 @@ export interface Balance extends RecordModel {
 	paid_total: number;
 	balance: number;
 }
+
+export interface Settings extends RecordModel {
+	mobilepay_url: string;
+	mobilepay_name: string;
+	mobilepay_code: string;
+}

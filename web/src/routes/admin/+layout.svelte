@@ -8,7 +8,8 @@
 		{ href: '/admin', label: 'Giv bøde' },
 		{ href: '/admin/indbetalinger', label: 'Indbetalinger' },
 		{ href: '/admin/spillere', label: 'Spillere' },
-		{ href: '/admin/takster', label: 'Takster' }
+		{ href: '/admin/takster', label: 'Takster' },
+		{ href: '/admin/indstillinger', label: 'Indstillinger' }
 	];
 </script>
 

@@ -15,6 +15,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Seneste bøder og skyldnerliste
 - Alle bøder med filtre (spiller, periode)
 - Officiel prisliste (bødetakster)
+- **Betal med MobilePay**: knap der åbner MobilePay direkte på holdets MobilePay Box med det skyldige beløb vist (QR-kode på computer)
 - Profil: ret navn, skift adgangskode, se egne indbetalinger
 
 **Bødekasse-administrator**
@@ -22,6 +23,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Registrér indbetalinger (MobilePay, kontant m.m.) – "Betal"-knap udfylder skyldigt beløb
 - Opret, redigér og deaktivér spillere; tildel admin-rolle; nulstil adgangskode
 - Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
+- Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD)
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
 - **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
 
@@ -35,6 +37,13 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 Herefter ligger *Bødekassen* som et ikon på hjemmeskærmen. Appen husker login og henter nye data, når den åbnes igen.
 
 > Installation kræver at appen serveres over **HTTPS** (fx bag Caddy/Nginx eller en hosting med automatisk certifikat). Lokalt virker `localhost`.
+
+## MobilePay
+
+Betalingsknappen bruger linket fra MobilePay Box'ens QR-kode (`https://qr.mobilepay.dk/box/<id>/pay-in`). På en telefon med MobilePay åbner det appen direkte på Box'en.
+
+- **Beløbet udfyldes ikke automatisk.** MobilePay Box-links kan ikke have et forudfyldt beløb. Appen viser derfor det skyldige beløb (tryk for at kopiere) og beder spilleren skrive sit navn i beskeden.
+- **Indbetalinger registreres manuelt.** MobilePay Box har ingen API, så administratoren registrerer indbetalingerne under *Administration → Indbetalinger*.
 
 ## Bødetakster
 
@@ -84,6 +93,7 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
 | `payments` | Indbetalinger |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
+| `settings` | Én post med MobilePay Box-link, -navn og -kode |
 
 ### Adgangsregler
 

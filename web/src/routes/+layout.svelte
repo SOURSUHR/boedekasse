@@ -50,6 +50,7 @@
 		['/admin/indbetalinger', 'Indbetalinger'],
 		['/admin/spillere', 'Spillere'],
 		['/admin/takster', 'Rediger takster'],
+		['/admin/indstillinger', 'Indstillinger'],
 		['/admin', 'Administration'],
 		['/boeder', 'Bøder'],
 		['/takster', 'Bødetakster'],
