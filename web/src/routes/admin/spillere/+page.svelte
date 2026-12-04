@@ -54,7 +54,7 @@
 		busy = true;
 		const data: Record<string, unknown> = {
 			name: name.trim(),
-			email: email.trim(),
+			email: email.trim().toLowerCase(),
 			number: number || 0,
 			role,
 			active

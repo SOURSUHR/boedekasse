@@ -12,7 +12,8 @@ class AuthState {
 	}
 
 	async login(email: string, password: string) {
-		await pb.collection('users').authWithPassword(email, password);
+		// E-mails gemmes altid med små bogstaver, så login ikke afhænger af store/små bogstaver
+		await pb.collection('users').authWithPassword(email.trim().toLowerCase(), password);
 	}
 
 	async refresh() {

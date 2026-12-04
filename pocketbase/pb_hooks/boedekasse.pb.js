@@ -49,6 +49,31 @@ onRecordCreate((e) => {
   e.next()
 }, "users")
 
+// E-mails gemmes altid med små bogstaver, så login ikke er følsomt over for store/små bogstaver
+onRecordCreate((e) => {
+  const email = e.record.email()
+  if (email && email !== email.toLowerCase()) e.record.setEmail(email.toLowerCase())
+  e.next()
+}, "users")
+
+onRecordUpdate((e) => {
+  const email = e.record.email()
+  if (email && email !== email.toLowerCase()) e.record.setEmail(email.toLowerCase())
+  e.next()
+}, "users")
+
+// Login: slå e-mailen op uden hensyn til store/små bogstaver
+onRecordAuthWithPasswordRequest((e) => {
+  if (!e.record && e.identity) {
+    try {
+      e.record = e.app.findFirstRecordByFilter("users", "email = {:email}", { email: e.identity.trim().toLowerCase() })
+    } catch (_) {
+      // ingen bruger – PocketBase svarer med den sædvanlige login-fejl
+    }
+  }
+  e.next()
+}, "users")
+
 onRecordCreateRequest((e) => {
   const body = e.requestInfo().body || {}
   if (body.active === undefined) e.record.set("active", true)

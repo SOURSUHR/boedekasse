@@ -13,7 +13,7 @@
 		error = '';
 		busy = true;
 		try {
-			await auth.login(email.trim(), password);
+			await auth.login(email, password);
 			goto('/');
 		} catch (err) {
 			const msg = errorMessage(err);
