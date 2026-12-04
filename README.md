@@ -9,7 +9,8 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 ## Funktioner
 
 **Alle spillere**
-- Login med e-mail og adgangskode
+- Login med e-mail og adgangskode (uden forskel på store/små bogstaver)
+- "Glemt adgangskode?" sender et link til at vælge en ny
 - Oversigt: egen saldo, bødekassens total, udestående beløb
 - Rangliste på point eller beløb – denne måned, sæson (1. aug–31. jul) eller alle tider
 - Seneste bøder og skyldnerliste
@@ -22,6 +23,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Giv bøde til én eller flere spillere på én gang (med antal for takster "pr. gang", "pr. påbegyndt 5 min", "pr. udvisning")
 - Registrér indbetalinger (MobilePay, kontant m.m.) – "Betal"-knap udfylder skyldigt beløb
 - Opret, redigér og deaktivér spillere; tildel admin-rolle; nulstil adgangskode
+- **Velkomstmail** til nye spillere med link, hvor de selv vælger adgangskode (✉️ sender den igen)
 - Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
 - Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD)
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
@@ -44,6 +46,25 @@ Betalingsknappen bruger linket fra MobilePay Box'ens QR-kode (`https://qr.mobile
 
 - **Beløbet udfyldes ikke automatisk.** MobilePay Box-links kan ikke have et forudfyldt beløb. Appen viser derfor det skyldige beløb (tryk for at kopiere) og beder spilleren skrive sit navn i beskeden.
 - **Indbetalinger registreres manuelt.** MobilePay Box har ingen API, så administratoren registrerer indbetalingerne under *Administration → Indbetalinger*.
+
+## E-mails
+
+Appen sender to slags mails: **velkomstmail** når administratoren opretter en spiller (med et link, hvor spilleren selv vælger adgangskode), og **"Glemt adgangskode?"** fra login-siden. Linkene peger på `/adgangskode/<token>` og udløber efter 30 minutter (kan ændres i PocketBase-dashboardet under *users → Options → Password reset*); administratoren kan altid sende en ny velkomstmail med ✉️-knappen.
+
+Mailserveren sættes med miljøvariabler (anvendes ved hver opstart):
+
+| Variabel | Eksempel | Beskrivelse |
+|---|---|---|
+| `SMTP_HOST` | `smtp.resend.com` | SMTP-server. Uden den sendes der ingen mails |
+| `SMTP_PORT` | `465` | 465 (TLS) eller 587 (STARTTLS) |
+| `SMTP_USERNAME` | `resend` | Brugernavn |
+| `SMTP_PASSWORD` | `re_…` | Adgangskode / API-nøgle |
+| `SMTP_TLS` | `true` | Valgfri – standard er `true` på port 465 |
+| `MAIL_SENDER_ADDRESS` | `boeder@xn--bdekasse-54a.com` | Afsenderadresse (domænet skal være verificeret hos udbyderen) |
+| `MAIL_SENDER_NAME` | `Bødekassen` | Afsendernavn |
+| `APP_URL` | `https://xn--bdekasse-54a.com` | Appens adresse, bruges i linkene |
+
+Alle SMTP-udbydere virker (Resend, Brevo, Postmark, Gmail med app-adgangskode m.fl.). Uden SMTP opretter administratoren spillerne med en startadgangskode som før.
 
 ## Bødetakster
 

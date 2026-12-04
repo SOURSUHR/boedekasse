@@ -17,6 +17,32 @@
 	let password = $state('');
 	let busy = $state(false);
 	let msg = $state<{ ok: boolean; text: string } | null>(null);
+	let sendInviteMail = $state(true);
+	let mailEnabled = $state<boolean | null>(null);
+	let inviting = $state<string | null>(null);
+
+	$effect(() => {
+		pb.send<{ enabled: boolean }>('/api/bk/mail-status', {})
+			.then((r) => (mailEnabled = r.enabled))
+			.catch(() => (mailEnabled = false));
+	});
+
+	async function invite(u: { id: string; name: string }) {
+		inviting = u.id;
+		try {
+			const r = await pb.send<{ email: string }>(`/api/bk/invite/${u.id}`, { method: 'POST' });
+			return { ok: true, text: `Velkomstmail sendt til ${u.name} (${r.email}).` };
+		} catch (err) {
+			return { ok: false, text: errorMessage(err) };
+		} finally {
+			inviting = null;
+		}
+	}
+
+	async function resendInvite(u: User) {
+		if (!confirm(`Send en ny velkomstmail til ${u.name} (${u.email})?`)) return;
+		msg = await invite(u);
+	}
 
 	async function load() {
 		users = await pb.collection('users').getFullList<User>({ sort: 'name' });
@@ -69,9 +95,21 @@
 				msg = { ok: true, text: `${name} er opdateret.` };
 				if (editing.id === auth.user?.id) await auth.refresh();
 			} else {
-				if (!password) throw new Error('Angiv en startadgangskode.');
-				await pb.collection('users').create({ ...data, emailVisibility: false, verified: true });
-				msg = { ok: true, text: `${name} er oprettet. Giv spilleren e-mail og adgangskode.` };
+				const willMail = sendInviteMail && mailEnabled;
+				if (!password && !willMail) throw new Error('Angiv en startadgangskode, eller send en velkomstmail.');
+				if (!password) {
+					// Spilleren vælger selv adgangskode via linket i mailen
+					const pw = randomPassword(24);
+					data.password = pw;
+					data.passwordConfirm = pw;
+				}
+				const created = await pb.collection('users').create({ ...data, emailVisibility: false, verified: true });
+				if (willMail) {
+					const r = await invite({ id: created.id, name: created.name });
+					msg = r.ok ? { ok: true, text: `${name} er oprettet, og der er sendt en velkomstmail.` } : { ok: false, text: `${name} er oprettet, men mailen fejlede: ${r.text}` };
+				} else {
+					msg = { ok: true, text: `${name} er oprettet. Giv spilleren e-mail og adgangskode.` };
+				}
 			}
 			reset();
 			load();
@@ -97,10 +135,14 @@
 		}
 	}
 
-	function generatePassword() {
+	function randomPassword(len = 10) {
 		const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-		const arr = crypto.getRandomValues(new Uint32Array(10));
-		password = Array.from(arr, (n) => chars[n % chars.length]).join('');
+		const arr = crypto.getRandomValues(new Uint32Array(len));
+		return Array.from(arr, (n) => chars[n % chars.length]).join('');
+	}
+
+	function generatePassword() {
+		password = randomPassword(10);
 	}
 </script>
 
@@ -121,13 +163,22 @@
 				</label>
 			</div>
 			<label>
-				{editing ? 'Ny adgangskode (lad stå tom for at beholde)' : 'Startadgangskode'}
+				{editing ? 'Ny adgangskode (lad stå tom for at beholde)' : sendInviteMail && mailEnabled ? 'Startadgangskode (valgfri – spilleren vælger selv via mailen)' : 'Startadgangskode'}
 				<div class="row nowrap">
 					<input type="text" bind:value={password} minlength="8" autocomplete="off" />
 					<button type="button" class="btn secondary small" onclick={generatePassword}>Generér</button>
 				</div>
 			</label>
 			<label class="check"><input type="checkbox" bind:checked={active} /> Aktiv spiller (får bøder og sæsonbidrag)</label>
+			{#if !editing}
+				<label class="check">
+					<input type="checkbox" bind:checked={sendInviteMail} disabled={!mailEnabled} />
+					Send velkomstmail med link til at vælge adgangskode
+				</label>
+				{#if mailEnabled === false}
+					<p class="small muted nomail">Der er ikke sat en mailserver op endnu (SMTP), så der kan ikke sendes mails.</p>
+				{/if}
+			{/if}
 			{#if msg}<div class="alert {msg.ok ? 'success' : 'error'}">{msg.text}</div>{/if}
 			<div class="row">
 				<button class="btn" disabled={busy}>{editing ? 'Gem ændringer' : 'Opret spiller'}</button>
@@ -154,6 +205,9 @@
 							<div class="small muted">{u.email}</div>
 						</td>
 						<td class="right actions">
+							{#if mailEnabled}
+								<button class="btn secondary small" title="Send velkomstmail igen" disabled={inviting === u.id} onclick={() => resendInvite(u)}>✉️</button>
+							{/if}
 							<button class="btn secondary small" onclick={() => edit(u)}>Rediger</button>
 							{#if u.id !== auth.user?.id}
 								<button class="btn danger small" onclick={() => remove(u)}>Slet</button>
@@ -181,6 +235,9 @@
 	}
 	.inactive {
 		opacity: 0.6;
+	}
+	.nomail {
+		margin: -0.4rem 0 0;
 	}
 	.actions {
 		white-space: nowrap;

@@ -111,3 +111,60 @@ routerAdd("POST", "/api/bk/monthly-fees", (e) => {
   const created = applyMonthlyFees(e.app, body.year || 0, body.month || 0)
   return e.json(200, { created })
 }, $apis.requireAuth("users"))
+
+// ---------------------------------------------------------------------------
+// E-mail: SMTP og afsender fra miljøvariabler (sættes ved hver opstart)
+//   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_TLS
+//   MAIL_SENDER_ADDRESS, MAIL_SENDER_NAME, APP_URL
+// ---------------------------------------------------------------------------
+onBootstrap((e) => {
+  e.next()
+  const env = (k) => ($os.getenv(k) || "").trim()
+  const settings = e.app.settings()
+  let changed = false
+
+  if (env("APP_URL")) {
+    settings.meta.appURL = env("APP_URL").replace(/\/+$/, "")
+    changed = true
+  }
+  if (env("MAIL_SENDER_ADDRESS")) {
+    settings.meta.senderAddress = env("MAIL_SENDER_ADDRESS")
+    settings.meta.senderName = env("MAIL_SENDER_NAME") || "Bødekassen"
+    changed = true
+  }
+  if (env("SMTP_HOST")) {
+    settings.smtp.enabled = true
+    settings.smtp.host = env("SMTP_HOST")
+    settings.smtp.port = parseInt(env("SMTP_PORT") || "587", 10)
+    settings.smtp.username = env("SMTP_USERNAME")
+    settings.smtp.password = env("SMTP_PASSWORD")
+    // TLS fra start (port 465); ellers STARTTLS
+    settings.smtp.tls = env("SMTP_TLS") ? env("SMTP_TLS") === "true" : settings.smtp.port === 465
+    changed = true
+  }
+  if (changed) e.app.save(settings)
+})
+
+// Send velkomstmail/invitation til en spiller (kun admin)
+routerAdd("POST", "/api/bk/invite/{id}", (e) => {
+  if (!e.auth || e.auth.getString("role") !== "admin") {
+    throw new ForbiddenError("Kun bødekasse-administratorer.")
+  }
+  const user = e.app.findRecordById("users", e.request.pathValue("id"))
+  const { sendInvite } = require(`${__hooks}/lib/mail.js`)
+  try {
+    sendInvite(e.app, user, e.auth.getString("name"))
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err
+    e.app.logger().error("Invitation kunne ikke sendes", "error", String(err))
+    throw new BadRequestError("Mailen kunne ikke sendes: " + String(err))
+  }
+  return e.json(200, { sent: true, email: user.email() })
+}, $apis.requireAuth("users"))
+
+// Er der sat en mailserver op? (bruges af admin-siden)
+routerAdd("GET", "/api/bk/mail-status", (e) => {
+  if (!e.auth || e.auth.getString("role") !== "admin") throw new ForbiddenError()
+  const s = e.app.settings()
+  return e.json(200, { enabled: s.smtp.enabled, sender: s.meta.senderAddress, appURL: s.meta.appURL })
+}, $apis.requireAuth("users"))

@@ -2,11 +2,28 @@
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/auth.svelte';
 	import { errorMessage } from '$lib/format';
+	import { pb } from '$lib/pb';
 
 	let email = $state('');
 	let password = $state('');
 	let error = $state('');
 	let busy = $state(false);
+	let forgot = $state(false);
+	let resetSent = $state(false);
+
+	async function requestReset(e: SubmitEvent) {
+		e.preventDefault();
+		error = '';
+		busy = true;
+		try {
+			await pb.collection('users').requestPasswordReset(email.trim().toLowerCase());
+			resetSent = true;
+		} catch (err) {
+			error = errorMessage(err);
+		} finally {
+			busy = false;
+		}
+	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -31,23 +48,60 @@
 			<h1>Bødekassen</h1>
 			<p class="muted">Køge Håndbold · Herresenior</p>
 		</div>
-		<form class="stack" onsubmit={submit}>
-			<label>
-				E-mail
-				<input type="email" bind:value={email} autocomplete="username" required />
-			</label>
-			<label>
-				Adgangskode
-				<input type="password" bind:value={password} autocomplete="current-password" required />
-			</label>
-			{#if error}<div class="alert error">{error}</div>{/if}
-			<button class="btn" disabled={busy}>{busy ? 'Logger ind…' : 'Log ind'}</button>
-		</form>
-		<p class="muted small center">Ingen konto? Kontakt bødekasse-administratoren.</p>
+		{#if forgot}
+			{#if resetSent}
+				<div class="alert success">
+					Hvis der findes en konto med <strong>{email}</strong>, er der sendt en mail med et link til at vælge en ny
+					adgangskode. Tjek også spam.
+				</div>
+			{:else}
+				<form class="stack" onsubmit={requestReset}>
+					<p class="small muted intro">Skriv din e-mail, så sender vi et link til at vælge en ny adgangskode.</p>
+					<label>
+						E-mail
+						<input type="email" bind:value={email} autocomplete="username" required />
+					</label>
+					{#if error}<div class="alert error">{error}</div>{/if}
+					<button class="btn" disabled={busy}>{busy ? 'Sender…' : 'Send link'}</button>
+				</form>
+			{/if}
+			<p class="small center">
+				<button class="link" onclick={() => ((forgot = false), (resetSent = false), (error = ''))}>← Tilbage til login</button>
+			</p>
+		{:else}
+			<form class="stack" onsubmit={submit}>
+				<label>
+					E-mail
+					<input type="email" bind:value={email} autocomplete="username" required />
+				</label>
+				<label>
+					Adgangskode
+					<input type="password" bind:value={password} autocomplete="current-password" required />
+				</label>
+				{#if error}<div class="alert error">{error}</div>{/if}
+				<button class="btn" disabled={busy}>{busy ? 'Logger ind…' : 'Log ind'}</button>
+			</form>
+			<p class="small center">
+				<button class="link" onclick={() => ((forgot = true), (error = ''))}>Glemt adgangskode?</button>
+			</p>
+			<p class="muted small center">Ingen konto? Kontakt bødekasse-administratoren.</p>
+		{/if}
 	</div>
 </div>
 
 <style>
+	.link {
+		background: none;
+		border: 0;
+		color: var(--blue);
+		font: inherit;
+		cursor: pointer;
+		text-decoration: underline;
+		padding: 0;
+	}
+	.intro {
+		margin: 0;
+	}
 	.wrap {
 		min-height: 100dvh;
 		display: grid;

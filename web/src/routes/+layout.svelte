@@ -28,11 +28,12 @@
 	});
 
 	const publicRoutes = ['/login'];
+	const isPublic = (p: string) => publicRoutes.includes(p) || p.startsWith('/adgangskode/');
 
 	$effect(() => {
 		if (!ready) return;
 		const path = page.url.pathname;
-		if (!auth.user && !publicRoutes.includes(path)) goto('/login');
+		if (!auth.user && !isPublic(path)) goto('/login');
 		else if (auth.user && path === '/login') goto('/');
 		else if (auth.user && path.startsWith('/admin') && !auth.isAdmin) goto('/');
 	});
@@ -73,7 +74,7 @@
 	<div class="splash">
 		<img src="/icon-192.png" alt="" width="72" height="72" />
 	</div>
-{:else if !auth.user}
+{:else if !auth.user || page.url.pathname.startsWith('/adgangskode/')}
 	{@render children()}
 {:else}
 	<header>
