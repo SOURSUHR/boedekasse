@@ -10,6 +10,8 @@ migrate((app) => {
 <p><a href="{APP_URL}/adgangskode/{TOKEN}" style="background:#1f3864;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block">Vælg ny adgangskode</a></p>
 <p>Har du ikke bedt om det, kan du bare ignorere denne mail.</p>
 <p>Bødekassen · Køge Håndbold Herresenior</p>`
+  // Linket bruges også i velkomstmails, så det skal kunne bruges i nogle dage
+  users.passwordResetToken.duration = 3 * 24 * 60 * 60
   app.save(users)
 
   const settings = app.settings()

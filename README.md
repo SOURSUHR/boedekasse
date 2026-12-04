@@ -49,7 +49,7 @@ Betalingsknappen bruger linket fra MobilePay Box'ens QR-kode (`https://qr.mobile
 
 ## E-mails
 
-Appen sender to slags mails: **velkomstmail** når administratoren opretter en spiller (med et link, hvor spilleren selv vælger adgangskode), og **"Glemt adgangskode?"** fra login-siden. Linkene peger på `/adgangskode/<token>` og udløber efter 30 minutter (kan ændres i PocketBase-dashboardet under *users → Options → Password reset*); administratoren kan altid sende en ny velkomstmail med ✉️-knappen.
+Appen sender to slags mails: **velkomstmail** når administratoren opretter en spiller (med et link, hvor spilleren selv vælger adgangskode), og **"Glemt adgangskode?"** fra login-siden. Linkene peger på `/adgangskode/<token>` og udløber efter 3 døgn (kan ændres i PocketBase-dashboardet under *users → Options → Tokens*); administratoren kan altid sende en ny velkomstmail med ✉️-knappen.
 
 Mailserveren sættes med miljøvariabler (anvendes ved hver opstart):
 
