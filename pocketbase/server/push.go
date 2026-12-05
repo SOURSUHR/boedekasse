@@ -48,6 +48,7 @@ type pusher struct {
 	privateKey string
 	subject    string
 	client     *http.Client
+	mail       *mailer
 }
 
 func (p *pusher) enabled() bool { return p.publicKey != "" && p.privateKey != "" }
@@ -78,6 +79,7 @@ func registerPush(app *pocketbase.PocketBase) {
 		privateKey: env("VAPID_PRIVATE_KEY"),
 		subject:    env("VAPID_SUBJECT"),
 		client:     &http.Client{Timeout: 15 * time.Second},
+		mail:       newMailer(),
 	}
 	if p.subject == "" {
 		p.subject = env("APP_URL")
@@ -171,9 +173,9 @@ func registerPush(app *pocketbase.PocketBase) {
 		return se.Next()
 	})
 
-	// Ny bøde (også automatisk sæsonbidrag)
+	// Ny bøde (også automatisk sæsonbidrag): push og e-mail
 	app.OnRecordAfterCreateSuccess("fines").BindFunc(func(e *core.RecordEvent) error {
-		if p.enabled() {
+		if p.enabled() || p.mail.enabled() {
 			fine := e.Record
 			routine.FireAndForget(func() { p.notifyFine(app, fine) })
 		}
@@ -203,6 +205,9 @@ func registerPush(app *pocketbase.PocketBase) {
 // sendToUser sender til alle brugerens enheder og returnerer antal leverede.
 // pref = "" sender uanset brugerens valg (fx testnotifikation).
 func (p *pusher) sendToUser(app core.App, userID, pref string, msg pushMessage) int {
+	if !p.enabled() {
+		return 0
+	}
 	user, err := app.FindRecordById("users", userID)
 	if err != nil || !user.GetBool("active") {
 		return 0
@@ -283,10 +288,13 @@ func (p *pusher) notifyFine(app core.App, fine *core.Record) {
 	label := strings.TrimSpace(ft.GetString("code") + " " + ft.GetString("description"))
 
 	if ft.GetBool("auto_monthly") {
-		month := ""
+		month, monthYear := "", ""
 		if d := fine.GetDateTime("date"); !d.IsZero() {
-			month = " for " + danishMonths[d.Time().In(copenhagen()).Month()-1]
+			t := d.Time().In(copenhagen())
+			month = " for " + danishMonths[t.Month()-1]
+			monthYear = fmt.Sprintf("%s %d", danishMonths[t.Month()-1], t.Year())
 		}
+		p.mail.mailFine(app, fine, label, true, monthYear)
 		p.sendToUser(app, playerID, prefMonthly, pushMessage{
 			Title: "Sæsonbidrag 📅",
 			Body:  fmt.Sprintf("%s – %d kr. er tilføjet%s.%s", label, amount, month, saldoText(app, playerID)),
@@ -303,6 +311,7 @@ func (p *pusher) notifyFine(app core.App, fine *core.Record) {
 		}
 		label += fmt.Sprintf(" (%d × %s)", q, unit)
 	}
+	p.mail.mailFine(app, fine, label, false, "")
 	body := fmt.Sprintf("%s – %d kr.", label, amount)
 	if c := strings.TrimSpace(fine.GetString("comment")); c != "" {
 		body += " “" + c + "”"

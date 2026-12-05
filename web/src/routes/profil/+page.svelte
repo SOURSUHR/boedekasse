@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import PayMobilePay from '$lib/PayMobilePay.svelte';
 	import PushSettings from '$lib/PushSettings.svelte';
+	import MailPrefs from '$lib/MailPrefs.svelte';
 
 	function logout() {
 		auth.logout();
@@ -85,6 +86,8 @@
 		</section>
 
 		<PushSettings />
+
+		<MailPrefs />
 
 		<section class="card">
 			<h2>Skift adgangskode</h2>
