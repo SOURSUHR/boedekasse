@@ -2,6 +2,7 @@
 	import { pb } from '$lib/pb';
 	import type { Fine, FineType, User } from '$lib/types';
 	import { formatKr, formatDate, formatMonth, todayInput, inputToPbDate, toPbDate, errorMessage } from '$lib/format';
+	import { seasons } from '$lib/seasons.svelte';
 
 	let types = $state<FineType[]>([]);
 	let players = $state<User[]>([]);
@@ -123,6 +124,44 @@
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
+	// ---------------------------------------------------------- Sæson
+	let seasonOpen = $state(false);
+	let newSeasonName = $state('');
+	let seasonMsg = $state<{ ok: boolean; text: string } | null>(null);
+	let seasonBusy = $state(false);
+
+	function suggestName() {
+		const n = new Date();
+		const y = n.getMonth() >= 4 ? n.getFullYear() : n.getFullYear() - 1;
+		const name = `${String(y).slice(2)}/${String(y + 1).slice(2)}`;
+		return name === seasons.current?.name ? `${seasons.current.name} (2)` : name;
+	}
+
+	async function closeSeason(e: SubmitEvent) {
+		e.preventDefault();
+		const cur = seasons.current?.name ?? 'den nuværende';
+		const name = newSeasonName.trim();
+		if (!name) return;
+		if (
+			!confirm(
+				`Afslut sæson ${cur} og start sæson ${name}?\n\nRanglisten, titlerne og statistikken starter forfra. Saldoen (gæld og forudbetaling) følger med. Sæson ${cur} kan ses i Hall of Fame.`
+			)
+		)
+			return;
+		seasonBusy = true;
+		seasonMsg = null;
+		try {
+			await pb.send('/api/bk/seasons/close', { method: 'POST', body: { name } });
+			await seasons.load();
+			seasonMsg = { ok: true, text: `Sæson ${cur} er afsluttet, og sæson ${name} er i gang. 🎉` };
+			seasonOpen = false;
+		} catch (err) {
+			seasonMsg = { ok: false, text: errorMessage(err) };
+		} finally {
+			seasonBusy = false;
+		}
+	}
+
 	let monthlyMsg = $state('');
 	async function runMonthly() {
 		if (!confirm('Tildel månedlige automatiske bøder (fx S01 Sæsonbidrag) for denne måned til alle aktive spillere, der ikke allerede har fået dem?')) return;
@@ -215,6 +254,37 @@
 				</div>
 			{:else}
 				<p class="muted small">Ingen data.</p>
+			{/if}
+		</section>
+
+		<section class="card">
+			<h2>Sæson {seasons.current?.name ?? ''}</h2>
+			<p class="small muted">
+				{#if seasons.current}Startede {formatDate(seasons.current.start_date)}.{/if}
+				Når sæsonen afsluttes, starter rangliste, titler og statistik forfra. Saldoen følger med over i den nye sæson, og
+				den gamle sæson gemmes i <a href="/saesoner">Hall of Fame</a>.
+			</p>
+			{#if seasonMsg}<div class="alert {seasonMsg.ok ? 'success' : 'error'}">{seasonMsg.text}</div>{/if}
+			{#if seasonOpen}
+				<form class="stack" onsubmit={closeSeason}>
+					<label>
+						Navn på den nye sæson
+						<input bind:value={newSeasonName} maxlength="40" required />
+					</label>
+					<div class="row">
+						<button class="btn danger" disabled={seasonBusy}>Afslut {seasons.current?.name ?? 'sæsonen'} og start ny</button>
+						<button type="button" class="btn secondary" onclick={() => (seasonOpen = false)}>Annullér</button>
+					</div>
+				</form>
+			{:else}
+				<button
+					class="btn secondary"
+					onclick={() => {
+						newSeasonName = suggestName();
+						seasonMsg = null;
+						seasonOpen = true;
+					}}>Afslut sæson…</button
+				>
 			{/if}
 		</section>
 

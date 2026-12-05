@@ -12,7 +12,8 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Login med e-mail og adgangskode (uden forskel på store/små bogstaver)
 - "Glemt adgangskode?" sender et link til at vælge en ny
 - Oversigt: egen saldo, bødekassens total, udestående beløb
-- Rangliste på point eller beløb – denne måned, sæson (1. aug–31. jul) eller alle tider
+- Rangliste på point eller beløb – denne måned, sæson eller alle tider
+- **Sæsoner og Hall of Fame**: rangliste, titler og statistik følger den aktuelle sæson. Tidligere sæsoner kan vælges under Bøder, Statistik og Wrapped, og *Hall of Fame* viser hver sæsons podie, titler og tal
 - Seneste bøder og skyldnerliste
 - Alle bøder med filtre (spiller, periode)
 - Officiel prisliste (bødetakster)
@@ -35,6 +36,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD) og ugentlig påmindelse (til/fra og beløbsgrænse)
 - **Facebook-opslag**: lav en tekst med status, rangliste, periodens bøder, skyldnerliste og MobilePay-link, ret den og kopiér den ind i holdets Facebook-gruppe
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
+- **Afslut sæson** (Administration): rangliste, titler og statistik starter forfra, og den gamle sæson gemmes i Hall of Fame. Saldoen (gæld og forudbetaling) følger med over i den nye sæson. Ved første opstart dannes sæsoner bagud (1. aug–31. jul) fra den første bøde
 - **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
 
 ## Installér appen på mobilen

@@ -2,17 +2,23 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/auth.svelte';
-	import { formatKr, formatDate, seasonLabel, errorMessage } from '$lib/format';
-	import { computeBadges, loadStatData, playerStats, SEASON_MONTHS, type Badge, type StatData } from '$lib/stats';
+	import { formatKr, formatDate, errorMessage } from '$lib/format';
+	import { computeBadges, loadStatData, periodMonths, playerStats, type Badge, type StatData } from '$lib/stats';
+	import { seasons, seasonRange } from '$lib/seasons.svelte';
 
 	let data = $state<StatData | null>(null);
 	let error = $state('');
 
+	const season = $derived(seasons.byId(page.url.searchParams.get('saeson')));
 	$effect(() => {
-		loadStatData()
+		const s = season;
+		data = null;
+		const r = s ? seasonRange(s) : { from: undefined, to: null };
+		loadStatData(r.from, r.to)
 			.then((d) => (data = d))
 			.catch((e) => (error = errorMessage(e)));
 	});
+	const monthLabels = $derived(data ? periodMonths(data) : []);
 
 	const playerId = $derived(page.url.searchParams.get('spiller') || auth.user?.id || '');
 	const stats = $derived(data && playerId ? playerStats(data, playerId) : null);
@@ -20,7 +26,12 @@
 	const myBadges = $derived(badges.get(playerId) ?? []);
 	const isMe = $derived(playerId === auth.user?.id);
 	const maxMonth = $derived(Math.max(1, ...(stats?.months ?? [0])));
-	const players = $derived((data?.balances ?? []).filter((b) => b.active || b.id === playerId));
+	const players = $derived.by(() => {
+		const d = data;
+		if (!d) return [];
+		const seen = new Set(d.fines.map((f) => f.player));
+		return d.balances.filter((b) => (d.past ? seen.has(b.id) : b.active) || b.id === playerId);
+	});
 
 	// Holdets titler: hvem har hvilket badge
 	const titles = $derived.by(() => {
@@ -36,18 +47,29 @@
 		return [...m.values()];
 	});
 
-	function pick(e: Event) {
-		const id = (e.target as HTMLSelectElement).value;
-		goto(id === auth.user?.id ? '/statistik' : `/statistik?spiller=${id}`, { replaceState: true, noScroll: true });
+	function go(spiller: string, saeson: string) {
+		const q = new URLSearchParams();
+		if (spiller && spiller !== auth.user?.id) q.set('spiller', spiller);
+		if (saeson && saeson !== seasons.current?.id) q.set('saeson', saeson);
+		goto(`/statistik${q.size ? `?${q}` : ''}`, { replaceState: true, noScroll: true });
 	}
+	const pick = (e: Event) => go((e.target as HTMLSelectElement).value, season?.id ?? '');
+	const pickSeason = (e: Event) => go(playerId, (e.target as HTMLSelectElement).value);
+	const wrappedHref = $derived.by(() => {
+		const q = new URLSearchParams();
+		if (playerId !== auth.user?.id) q.set('spiller', playerId);
+		if (season && season.id !== seasons.current?.id) q.set('saeson', season.id);
+		return `/wrapped${q.size ? `?${q}` : ''}`;
+	});
 
 	const diff = $derived(stats ? stats.amount - stats.teamAvgAmount : 0);
 </script>
 
 <div class="row">
-	<h1 class="page-title">Statistik {seasonLabel()}</h1>
+	<h1 class="page-title">Statistik {season?.name ?? ''}</h1>
 	<span class="spacer"></span>
-	<a class="btn secondary small" href="/wrapped">🎁 Sæson-Wrapped</a>
+	<a class="btn secondary small" href="/saesoner">🏅 Hall of Fame</a>
+	<a class="btn secondary small" href={wrappedHref}>🎁 Wrapped</a>
 </div>
 
 {#if error}
@@ -55,7 +77,15 @@
 {:else if !data}
 	<p class="muted">Indlæser…</p>
 {:else}
-	<div class="card">
+	<div class="card pickers">
+		<label>
+			Sæson
+			<select value={season?.id} onchange={pickSeason}>
+				{#each seasons.list as s (s.id)}
+					<option value={s.id}>{s.name}{s.end_date ? '' : ' (nu)'}</option>
+				{/each}
+			</select>
+		</label>
 		<label>
 			Spiller
 			<select value={playerId} onchange={pick}>
@@ -104,12 +134,12 @@
 		<div class="grid cols-2">
 			<section class="card">
 				<h2>Bøder pr. måned</h2>
-				<div class="chart" role="img" aria-label="Bøder i kroner pr. måned i sæsonen">
+				<div class="chart" style="--n: {Math.max(stats.months.length, 6)}" role="img" aria-label="Bøder i kroner pr. måned i sæsonen">
 					{#each stats.months as v, i (i)}
-						<div class="col" title="{SEASON_MONTHS[i]}: {formatKr(v)}">
+						<div class="col" title="{monthLabels[i]}: {formatKr(v)}">
 							<span class="v">{v ? v : ''}</span>
 							<div class="bar" style="height: {(v / maxMonth) * 100}%"></div>
-							<span class="m">{SEASON_MONTHS[i]}</span>
+							<span class="m">{monthLabels[i]}</span>
 						</div>
 					{/each}
 				</div>
@@ -148,12 +178,12 @@
 				<ul class="facts money">
 					<li>🗓️ <span>Sæsonbidrag</span><strong>{formatKr(stats.seasonFees)}</strong></li>
 					<li>💰 <span>Betalt i sæsonen</span><strong>{formatKr(stats.paid)}</strong></li>
-					<li>
+					{#if !data.past}<li>
 						🧾 <span>Saldo</span>
 						<strong class:red={stats.balance > 0} class:green={stats.balance <= 0}>
 							{stats.balance > 0 ? `skylder ${formatKr(stats.balance)}` : 'gældfri'}
 						</strong>
-					</li>
+					</li>{/if}
 				</ul>
 			</section>
 		</div>
@@ -175,6 +205,11 @@
 {/if}
 
 <style>
+	.pickers {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.75rem;
+	}
 	.badges {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -200,7 +235,7 @@
 	}
 	.chart {
 		display: grid;
-		grid-template-columns: repeat(12, 1fr);
+		grid-template-columns: repeat(var(--n, 12), 1fr);
 		gap: 0.25rem;
 		height: 160px;
 		align-items: end;

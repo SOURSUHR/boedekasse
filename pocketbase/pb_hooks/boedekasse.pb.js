@@ -246,3 +246,55 @@ onRecordCreateRequest((e) => {
   require(`${__hooks}/lib/social.js`).prepareComment(e)
   e.next()
 }, "fine_comments")
+
+// ---------------------------------------------------------------------------
+// Sæsoner: kun navnet kan rettes; en sæson afsluttes via /api/bk/seasons/close
+// ---------------------------------------------------------------------------
+onRecordUpdateRequest((e) => {
+  const body = e.requestInfo().body || {}
+  for (const k of Object.keys(body)) {
+    if (k !== "name") throw new BadRequestError("Kun sæsonens navn kan rettes.")
+  }
+  e.record.set("name", e.record.getString("name").trim())
+  if (!e.record.getString("name")) throw new BadRequestError("Sæsonen skal have et navn.")
+  e.next()
+}, "seasons")
+
+// Afslut den aktuelle sæson og start en ny. Rangliste, titler og statistik
+// starter forfra; saldoen følger med.
+routerAdd("POST", "/api/bk/seasons/close", (e) => {
+  if (!e.auth || e.auth.getString("role") !== "admin") throw new ForbiddenError("Kun bødekasse-administratorer.")
+  const body = e.requestInfo().body || {}
+  const now = new Date()
+  let name = String(body.name || "").trim().slice(0, 40)
+  if (!name) {
+    // Afsluttes sæsonen i maj eller senere, hedder den nye fx 27/28
+    const y = now.getMonth() >= 4 ? now.getFullYear() : now.getFullYear() - 1
+    name = `${String(y).slice(2)}/${String(y + 1).slice(2)}`
+  }
+  let created = null
+  e.app.runInTransaction((tx) => {
+    let open = null
+    try {
+      open = tx.findFirstRecordByFilter("seasons", "end_date = ''")
+    } catch (_) {}
+    const stamp = now.toISOString()
+    if (open) {
+      const started = new Date(open.getString("start_date").replace(" ", "T"))
+      if (now.getTime() - started.getTime() < 24 * 3600 * 1000) {
+        throw new BadRequestError("Sæsonen er lige startet – den kan tidligst afsluttes efter et døgn.")
+      }
+      if (open.getString("name") === name) throw new BadRequestError(`Den nye sæson skal have et andet navn end "${name}".`)
+      open.set("end_date", stamp)
+      open.set("closed_by", e.auth.id)
+      tx.save(open)
+    }
+    const s = new Record(tx.findCollectionByNameOrId("seasons"))
+    s.set("name", name)
+    s.set("start_date", stamp)
+    tx.save(s)
+    created = { id: s.id, name, start_date: s.getString("start_date"), closed: open ? open.getString("name") : null }
+  })
+  e.app.logger().info("Sæson afsluttet", "by", e.auth.getString("name"), "closed", created.closed, "new", name)
+  return e.json(200, created)
+}, $apis.requireAuth("users"))

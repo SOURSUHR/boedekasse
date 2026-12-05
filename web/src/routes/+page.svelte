@@ -135,6 +135,7 @@
 			<div class="links small">
 				<a href="/statistik">📊 Min statistik</a>
 				<a href="/wrapped">🎁 Sæson-Wrapped</a>
+				<a href="/saesoner">🏅 Hall of Fame</a>
 			</div>
 		</div>
 		<div class="card stat">
@@ -263,7 +264,8 @@
 	}
 	.links {
 		display: flex;
-		gap: 1rem;
+		flex-wrap: wrap;
+		gap: 0.4rem 1rem;
 		margin-top: 0.6rem;
 	}
 	.links a {

@@ -1,3 +1,5 @@
+import { seasons, seasonRange } from './seasons.svelte';
+
 const kr = new Intl.NumberFormat('da-DK', { maximumFractionDigits: 0 });
 const dateFmt = new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 const monthFmt = new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeric' });
@@ -41,13 +43,16 @@ export const periodLabels: Record<Period, string> = {
 	all: 'Alle tider'
 };
 
-/** Håndboldsæsonen løber 1. august – 31. juli */
+/** Start på den aktuelle sæson (fra "seasons"; ellers 1. august som standard) */
 export function seasonStart(now = new Date()) {
+	const cur = seasons.current;
+	if (cur) return seasonRange(cur).from;
 	const y = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
 	return new Date(Date.UTC(y, 7, 1));
 }
 
 export function seasonLabel(now = new Date()) {
+	if (seasons.current) return seasons.current.name;
 	const s = seasonStart(now).getUTCFullYear();
 	return `${String(s).slice(2)}/${String(s + 1).slice(2)}`;
 }

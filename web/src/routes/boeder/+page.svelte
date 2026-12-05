@@ -7,6 +7,7 @@
 	import Suggestions from '$lib/Suggestions.svelte';
 	import FineSocial from '$lib/FineSocial.svelte';
 	import { SocialState } from '$lib/social.svelte';
+	import { seasons, seasonRange } from '$lib/seasons.svelte';
 
 	const social = new SocialState();
 	// Link fra en notifikation: /boeder?bode=<id> viser bøden øverst med kommentarerne åbne
@@ -33,7 +34,8 @@
 	let error = $state('');
 
 	let player = $state('');
-	let period = $state<Period>('season');
+	// 'month' | 'season' | 'all' eller 's:<id>' for en tidligere sæson
+	let period = $state<Period | `s:${string}`>('season');
 
 	$effect(() => {
 		pb.collection('users')
@@ -48,10 +50,21 @@
 			parts.push('player = {:player}');
 			params.player = player;
 		}
-		const start = periodStart(period);
-		if (start) {
+		const past = period.startsWith('s:') ? seasons.list.find((x) => x.id === period.slice(2)) : null;
+		if (past) {
+			const r = seasonRange(past);
 			parts.push('date >= {:start}');
-			params.start = toPbDate(start);
+			params.start = toPbDate(r.from);
+			if (r.to) {
+				parts.push('date < {:end}');
+				params.end = toPbDate(r.to);
+			}
+		} else {
+			const start = periodStart(period as Period);
+			if (start) {
+				parts.push('date >= {:start}');
+				params.start = toPbDate(start);
+			}
 		}
 		return parts.length ? pb.filter(parts.join(' && '), params) : '';
 	}
@@ -138,7 +151,10 @@
 		Periode
 		<select bind:value={period}>
 			{#each Object.entries(periodLabels) as [k, l] (k)}
-				<option value={k}>{l}</option>
+				<option value={k}>{k === 'season' && seasons.current ? `Sæson ${seasons.current.name}` : l}</option>
+			{/each}
+			{#each seasons.list.filter((x) => x.end_date) as x (x.id)}
+				<option value="s:{x.id}">Sæson {x.name}</option>
 			{/each}
 		</select>
 	</label>
