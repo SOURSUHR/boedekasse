@@ -1,5 +1,5 @@
 # Bødekassen – samlet image: PocketBase + bygget SvelteKit-frontend.
-# Virker på både amd64 og arm64 (PocketBase bygges fra kildekode).
+# Virker på både amd64 og arm64 (PocketBase bygges fra kildekode med push-udvidelsen).
 
 # --- 1) Byg SvelteKit-frontenden ---------------------------------------------
 FROM node:22-alpine AS web
@@ -9,12 +9,14 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-# --- 2) Byg PocketBase -------------------------------------------------------
+# --- 2) Byg PocketBase (med Web Push, se pocketbase/server) ------------------
 FROM golang:1-alpine AS pb
-ARG PB_VERSION=0.40.6
-ENV CGO_ENABLED=0 GOBIN=/out GOTOOLCHAIN=auto
-RUN go install -trimpath -tags timetzdata -ldflags="-s -w" github.com/pocketbase/pocketbase/examples/base@v${PB_VERSION} \
- && mv /out/base /out/pocketbase
+ENV CGO_ENABLED=0 GOTOOLCHAIN=auto
+WORKDIR /src
+COPY pocketbase/server/go.mod pocketbase/server/go.sum ./
+RUN go mod download
+COPY pocketbase/server/*.go ./
+RUN go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/pocketbase .
 
 # --- 3) Runtime --------------------------------------------------------------
 FROM alpine:3.20

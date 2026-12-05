@@ -5,6 +5,7 @@
 	import { formatKr, formatDate, errorMessage } from '$lib/format';
 	import { goto } from '$app/navigation';
 	import PayMobilePay from '$lib/PayMobilePay.svelte';
+	import PushSettings from '$lib/PushSettings.svelte';
 
 	function logout() {
 		auth.logout();
@@ -82,6 +83,8 @@
 				<button class="btn">Gem navn</button>
 			</form>
 		</section>
+
+		<PushSettings />
 
 		<section class="card">
 			<h2>Skift adgangskode</h2>

@@ -18,6 +18,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Officiel prisliste (bødetakster)
 - **Betal med MobilePay**: knap der åbner MobilePay direkte på holdets MobilePay Box med det skyldige beløb vist (QR-kode på computer)
 - Profil: ret navn, skift adgangskode, se egne indbetalinger
+- **Push-notifikationer** ved nye bøder, indbetalinger og sæsonbidrag samt ugentlig påmindelse – hver type kan slås til og fra
 
 **Bødekasse-administrator**
 - Giv bøde til én eller flere spillere på én gang (med antal for takster "pr. gang", "pr. påbegyndt 5 min", "pr. udvisning")
@@ -25,7 +26,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Opret, redigér og deaktivér spillere; tildel admin-rolle; nulstil adgangskode
 - **Velkomstmail** til nye spillere med link, hvor de selv vælger adgangskode (✉️ sender den igen)
 - Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
-- Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD)
+- Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD) og ugentlig påmindelse (til/fra og beløbsgrænse)
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
 - **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
 
@@ -88,6 +89,34 @@ Uden `RESEND_API_KEY` bruges SMTP (alle udbydere virker: Resend, Brevo, Postmark
 Mange hostingudbydere (fx Hetzner) blokerer udgående port 25 og 465. Får du `dial tcp …:465: connect: connection timed out` i loggen, så brug Resend-API'et eller skift `SMTP_PORT` til `587` (eller `2587`).
 
 Uden hverken Resend-API eller SMTP opretter administratoren spillerne med en startadgangskode som før.
+
+## Push-notifikationer
+
+Spillerne slår notifikationer til under **Min profil → Notifikationer** og vælger, hvad de vil have besked om:
+
+| Notifikation | Hvornår | Åbner |
+|---|---|---|
+| 🧾 Ny bøde | Når spilleren får en bøde (med kommentar og ny saldo) | Bøder |
+| ✅ Indbetaling registreret | Når en indbetaling registreres | Min profil |
+| 📅 Sæsonbidrag | Når S01 tilføjes den 1. i måneden | Min profil |
+| ⏰ Ugentlig påmindelse | Søndag kl. 18, hvis saldoen er mindst grænsen under *Administration → Indstillinger* (standard 100 kr.) | Min profil (MobilePay) |
+
+- **Android (Chrome):** virker både i browseren og i den installerede app.
+- **iPhone:** kræver iOS 16.4+ og at appen er lagt på hjemmeskærmen (Del → Føj til hjemmeskærm). Appen forklarer det, hvis den åbnes i Safari.
+
+Web Push kræver kryptering, som JS-hooks ikke kan, så PocketBase bygges med en lille Go-udvidelse i `pocketbase/server` (`push.go`). Den kræver et VAPID-nøglepar:
+
+```bash
+docker compose run --rm boedekasse /pb/pocketbase vapid   # eller: cd pocketbase/server && go run . vapid
+```
+
+| Variabel | Beskrivelse |
+|---|---|
+| `VAPID_PUBLIC_KEY` | Offentlig nøgle (sendes til browseren) |
+| `VAPID_PRIVATE_KEY` | Privat nøgle – hemmelig |
+| `VAPID_SUBJECT` | Valgfri kontakt (`mailto:…` eller `https://…`), standard er `APP_URL` |
+
+Uden nøglerne er push slået fra, og appen viser "ikke sat op". Skifter man nøglerne, skal alle slå notifikationer til igen. Afsendte og fejlede notifikationer logges (`Push sendt` / `Push kunne ikke sendes`), og udløbne abonnementer slettes automatisk.
 
 ## MCP-server (Claude)
 
@@ -173,7 +202,8 @@ Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 
 ```
 pocketbase/
   pb_migrations/   # datamodel, adgangsregler og seed af takster
-  pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoints, MCP-server (/mcp)
+  pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoints, mails, MCP-server (/mcp)
+  server/          # PocketBase-build (Go) med Web Push-notifikationer
 web/               # SvelteKit-frontend (SPA)
 Dockerfile         # samlet image: PocketBase + bygget frontend
 ```
@@ -187,7 +217,8 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
 | `payments` | Indbetalinger |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
-| `settings` | Én post med MobilePay Box-link, -navn og -kode |
+| `settings` | Én post med MobilePay Box-link, -navn og -kode samt påmindelse (`push_reminder_enabled`, `push_reminder_min`) |
+| `push_subscriptions` | Push-abonnementer, ét pr. enhed (kun serveren har adgang). Spillerens valg ligger i `users.push_prefs` |
 | `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |
 
 ### Adgangsregler
@@ -199,7 +230,7 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 
 ## Kom i gang lokalt
 
-Kræver Node 20+ og [PocketBase](https://pocketbase.io/docs/) v0.40 (læg `pocketbase`-binæren i mappen `pocketbase/`).
+Kræver Node 20+ og Go. Byg PocketBase med push-udvidelsen: `cd pocketbase/server && go build -o ../pocketbase .` (en almindelig PocketBase v0.40-binær virker også, men uden push).
 
 ```bash
 # 1) Start PocketBase – første opstart opretter datamodel, takster og første admin
@@ -232,6 +263,8 @@ Repoet indeholder en `Dockerfile` (PocketBase + bygget frontend i ét image på 
    PB_SUPERUSER_EMAIL=it@eksempel.dk
    PB_SUPERUSER_PASSWORD=<anden stærk adgangskode>
    PB_TRUSTED_PROXY_HEADERS=X-Forwarded-For
+   VAPID_PUBLIC_KEY=<se Push-notifikationer>
+   VAPID_PRIVATE_KEY=<se Push-notifikationer>
    ```
    `BK_ADMIN_*` opretter bødekasse-administratoren (login i appen) og bruges kun ved allerførste opstart. `PB_TRUSTED_PROXY_HEADERS` får PocketBase til at se brugernes rigtige IP bag Dokploys proxy (bruges til logs og begrænsning af login-forsøg).
 

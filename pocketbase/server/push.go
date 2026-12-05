@@ -1,0 +1,359 @@
+package main
+
+// Web Push-notifikationer til spillerne.
+//
+//   - Spilleren slår notifikationer til i appen (Min profil). Browseren giver et
+//     push-abonnement, som gemmes i push_subscriptions via /api/bk/push/subscribe.
+//   - Når en bøde eller indbetaling oprettes, får spilleren en notifikation på
+//     alle sine enheder (hvis typen er slået til i users.push_prefs).
+//   - Hver søndag kl. 18 (dansk tid) får spillere, der skylder mindst
+//     settings.push_reminder_min kr., en påmindelse (settings.push_reminder_enabled).
+//
+// Miljøvariabler: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (lav dem med
+// "pocketbase vapid") og evt. VAPID_SUBJECT (standard: APP_URL).
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/routine"
+)
+
+// Typer af notifikationer – nøglerne i users.push_prefs
+const (
+	prefFines     = "fines"
+	prefPayments  = "payments"
+	prefMonthly   = "monthly"
+	prefReminders = "reminders"
+)
+
+type pushMessage struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	URL   string `json:"url"`
+	Tag   string `json:"tag,omitempty"`
+}
+
+type pusher struct {
+	publicKey  string
+	privateKey string
+	subject    string
+	client     *http.Client
+}
+
+func (p *pusher) enabled() bool { return p.publicKey != "" && p.privateKey != "" }
+
+var danishMonths = []string{"januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"}
+
+func copenhagen() *time.Location {
+	if loc, err := time.LoadLocation("Europe/Copenhagen"); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// printVAPIDKeys udskriver et nyt nøglepar ("pocketbase vapid")
+func printVAPIDKeys() {
+	priv, pub, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
+}
+
+func registerPush(app *pocketbase.PocketBase) {
+	env := func(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+	p := &pusher{
+		publicKey:  env("VAPID_PUBLIC_KEY"),
+		privateKey: env("VAPID_PRIVATE_KEY"),
+		subject:    env("VAPID_SUBJECT"),
+		client:     &http.Client{Timeout: 15 * time.Second},
+	}
+	if p.subject == "" {
+		p.subject = env("APP_URL")
+	}
+	if p.subject == "" {
+		p.subject = "https://xn--bdekasse-54a.com"
+	}
+
+	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		if !p.enabled() {
+			se.App.Logger().Warn("Push-notifikationer er slået fra: VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY mangler")
+		}
+		g := se.Router.Group("/api/bk/push")
+		g.Bind(apis.RequireAuth("users"))
+
+		g.GET("/config", func(e *core.RequestEvent) error {
+			return e.JSON(http.StatusOK, map[string]any{"enabled": p.enabled(), "publicKey": p.publicKey})
+		})
+
+		g.POST("/subscribe", func(e *core.RequestEvent) error {
+			var body webpush.Subscription
+			if err := e.BindBody(&body); err != nil || !strings.HasPrefix(body.Endpoint, "https://") || body.Keys.P256dh == "" || body.Keys.Auth == "" {
+				return e.BadRequestError("Ugyldigt push-abonnement.", err)
+			}
+			col, err := e.App.FindCollectionByNameOrId("push_subscriptions")
+			if err != nil {
+				return err
+			}
+			rec, err := e.App.FindFirstRecordByData(col, "endpoint", body.Endpoint)
+			if err != nil {
+				rec = core.NewRecord(col)
+				rec.Set("endpoint", body.Endpoint)
+			}
+			rec.Set("user", e.Auth.Id)
+			rec.Set("p256dh", body.Keys.P256dh)
+			rec.Set("auth", body.Keys.Auth)
+			ua := e.Request.UserAgent()
+			if len(ua) > 300 {
+				ua = ua[:300]
+			}
+			rec.Set("user_agent", ua)
+			if err := e.App.Save(rec); err != nil {
+				return e.BadRequestError("Abonnementet kunne ikke gemmes.", err)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"ok": true})
+		})
+
+		g.POST("/unsubscribe", func(e *core.RequestEvent) error {
+			var body struct {
+				Endpoint string `json:"endpoint"`
+			}
+			if err := e.BindBody(&body); err != nil {
+				return e.BadRequestError("Ugyldig forespørgsel.", err)
+			}
+			recs, _ := e.App.FindRecordsByFilter("push_subscriptions", "endpoint = {:ep} && user = {:u}", "", 0, 0,
+				dbx.Params{"ep": body.Endpoint, "u": e.Auth.Id})
+			for _, r := range recs {
+				_ = e.App.Delete(r)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"ok": true})
+		})
+
+		g.POST("/test", func(e *core.RequestEvent) error {
+			if !p.enabled() {
+				return e.BadRequestError("Push-notifikationer er ikke sat op på serveren (VAPID-nøgler mangler).", nil)
+			}
+			n := p.sendToUser(e.App, e.Auth.Id, "", pushMessage{
+				Title: "Det virker! 🎉",
+				Body:  "Du får nu notifikationer fra Bødekassen på denne enhed.",
+				URL:   "/profil",
+				Tag:   "test",
+			})
+			if n == 0 {
+				return e.BadRequestError("Ingen notifikation kunne sendes. Slå notifikationer fra og til igen.", nil)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"sent": n})
+		})
+
+		// Send påmindelser nu (kun administrator) – samme som søndagens job
+		g.POST("/reminders", func(e *core.RequestEvent) error {
+			if e.Auth.GetString("role") != "admin" {
+				return e.ForbiddenError("Kun bødekasse-administratorer.", nil)
+			}
+			if !p.enabled() {
+				return e.BadRequestError("Push-notifikationer er ikke sat op på serveren (VAPID-nøgler mangler).", nil)
+			}
+			players, devices := p.sendReminders(e.App, true)
+			return e.JSON(http.StatusOK, map[string]any{"players": players, "devices": devices})
+		})
+
+		return se.Next()
+	})
+
+	// Ny bøde (også automatisk sæsonbidrag)
+	app.OnRecordAfterCreateSuccess("fines").BindFunc(func(e *core.RecordEvent) error {
+		if p.enabled() {
+			fine := e.Record
+			routine.FireAndForget(func() { p.notifyFine(app, fine) })
+		}
+		return e.Next()
+	})
+
+	// Ny indbetaling
+	app.OnRecordAfterCreateSuccess("payments").BindFunc(func(e *core.RecordEvent) error {
+		if p.enabled() {
+			pay := e.Record
+			routine.FireAndForget(func() { p.notifyPayment(app, pay) })
+		}
+		return e.Next()
+	})
+
+	// Ugentlig påmindelse: jobbet kører hver time og sender søndag kl. 18 dansk tid
+	// (uafhængigt af sommer-/vintertid og af cron-tidszonen for de øvrige jobs)
+	app.Cron().MustAdd("bk_push_reminder", "0 * * * *", func() {
+		now := time.Now().In(copenhagen())
+		if now.Weekday() != time.Sunday || now.Hour() != 18 || !p.enabled() {
+			return
+		}
+		p.sendReminders(app, false)
+	})
+}
+
+// sendToUser sender til alle brugerens enheder og returnerer antal leverede.
+// pref = "" sender uanset brugerens valg (fx testnotifikation).
+func (p *pusher) sendToUser(app core.App, userID, pref string, msg pushMessage) int {
+	user, err := app.FindRecordById("users", userID)
+	if err != nil || !user.GetBool("active") {
+		return 0
+	}
+	if pref != "" && !prefOn(user, pref) {
+		return 0
+	}
+	subs, err := app.FindRecordsByFilter("push_subscriptions", "user = {:u}", "", 0, 0, dbx.Params{"u": userID})
+	if err != nil || len(subs) == 0 {
+		return 0
+	}
+	data, _ := json.Marshal(msg)
+	sent := 0
+	for _, s := range subs {
+		resp, err := webpush.SendNotification(data, &webpush.Subscription{
+			Endpoint: s.GetString("endpoint"),
+			Keys:     webpush.Keys{P256dh: s.GetString("p256dh"), Auth: s.GetString("auth")},
+		}, &webpush.Options{
+			HTTPClient:      p.client,
+			Subscriber:      p.subject,
+			VAPIDPublicKey:  p.publicKey,
+			VAPIDPrivateKey: p.privateKey,
+			TTL:             24 * 60 * 60,
+			Urgency:         webpush.UrgencyNormal,
+		})
+		if err != nil {
+			app.Logger().Error("Push kunne ikke sendes", "user", userID, "tag", msg.Tag, "error", err.Error())
+			continue
+		}
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+			// Abonnementet er udløbet eller trukket tilbage på enheden
+			_ = app.Delete(s)
+			app.Logger().Info("Push-abonnement udløbet og slettet", "user", userID, "status", resp.StatusCode)
+		case resp.StatusCode >= 400:
+			app.Logger().Error("Push afvist", "user", userID, "tag", msg.Tag, "status", resp.StatusCode)
+		default:
+			sent++
+		}
+	}
+	if sent > 0 {
+		app.Logger().Info("Push sendt", "user", userID, "tag", msg.Tag, "devices", sent)
+	}
+	return sent
+}
+
+func prefOn(user *core.Record, key string) bool {
+	prefs := map[string]bool{}
+	raw, _ := json.Marshal(user.Get("push_prefs"))
+	_ = json.Unmarshal(raw, &prefs)
+	on, ok := prefs[key]
+	return !ok || on // ikke valgt = slået til
+}
+
+func balanceOf(app core.App, userID string) (int, bool) {
+	b, err := app.FindRecordById("balances", userID)
+	if err != nil {
+		return 0, false
+	}
+	return b.GetInt("balance"), true
+}
+
+func saldoText(app core.App, userID string) string {
+	if bal, ok := balanceOf(app, userID); ok {
+		return fmt.Sprintf(" Saldo: %d kr.", bal)
+	}
+	return ""
+}
+
+func (p *pusher) notifyFine(app core.App, fine *core.Record) {
+	playerID := fine.GetString("player")
+	ft, err := app.FindRecordById("fine_types", fine.GetString("fine_type"))
+	if err != nil {
+		return
+	}
+	amount := fine.GetInt("amount")
+	label := strings.TrimSpace(ft.GetString("code") + " " + ft.GetString("description"))
+
+	if ft.GetBool("auto_monthly") {
+		month := ""
+		if d := fine.GetDateTime("date"); !d.IsZero() {
+			month = " for " + danishMonths[d.Time().In(copenhagen()).Month()-1]
+		}
+		p.sendToUser(app, playerID, prefMonthly, pushMessage{
+			Title: "Sæsonbidrag 📅",
+			Body:  fmt.Sprintf("%s – %d kr. er tilføjet%s.%s", label, amount, month, saldoText(app, playerID)),
+			URL:   "/profil",
+			Tag:   "monthly",
+		})
+		return
+	}
+
+	if q := fine.GetInt("quantity"); q > 1 {
+		unit := ft.GetString("unit_label")
+		if unit == "" {
+			unit = "gange"
+		}
+		label += fmt.Sprintf(" (%d × %s)", q, unit)
+	}
+	body := fmt.Sprintf("%s – %d kr.", label, amount)
+	if c := strings.TrimSpace(fine.GetString("comment")); c != "" {
+		body += " “" + c + "”"
+	}
+	p.sendToUser(app, playerID, prefFines, pushMessage{
+		Title: "Ny bøde 🧾",
+		Body:  body + saldoText(app, playerID),
+		URL:   "/boeder",
+		Tag:   "fine-" + fine.Id,
+	})
+}
+
+func (p *pusher) notifyPayment(app core.App, pay *core.Record) {
+	playerID := pay.GetString("player")
+	method := ""
+	if m := pay.GetString("method"); m != "" {
+		method = " (" + m + ")"
+	}
+	p.sendToUser(app, playerID, prefPayments, pushMessage{
+		Title: "Indbetaling registreret ✅",
+		Body:  fmt.Sprintf("Tak! %d kr.%s er registreret.%s", pay.GetInt("amount"), method, saldoText(app, playerID)),
+		URL:   "/profil",
+		Tag:   "payment-" + pay.Id,
+	})
+}
+
+// sendReminders sender til alle, der skylder mindst grænsen. force = send selvom
+// den ugentlige påmindelse er slået fra. Returnerer antal spillere og enheder.
+func (p *pusher) sendReminders(app core.App, force bool) (int, int) {
+	settings, err := app.FindFirstRecordByFilter("settings", "id != ''")
+	if err != nil || (!force && !settings.GetBool("push_reminder_enabled")) {
+		return 0, 0
+	}
+	min := settings.GetInt("push_reminder_min")
+	if min < 1 {
+		min = 1
+	}
+	rows, err := app.FindRecordsByFilter("balances", "active = true && balance >= {:min}", "", 0, 0, dbx.Params{"min": min})
+	if err != nil {
+		app.Logger().Error("Påmindelser: saldi kunne ikke hentes", "error", err.Error())
+		return 0, 0
+	}
+	total := 0
+	for _, b := range rows {
+		total += p.sendToUser(app, b.Id, prefReminders, pushMessage{
+			Title: "Husk bødekassen ⏰",
+			Body:  fmt.Sprintf("Du skylder %d kr. Tryk for at betale med MobilePay.", b.GetInt("balance")),
+			URL:   "/profil",
+			Tag:   "reminder",
+		})
+	}
+	app.Logger().Info("Påmindelser sendt", "players", len(rows), "devices", total)
+	return len(rows), total
+}

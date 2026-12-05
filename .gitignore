@@ -3,3 +3,4 @@ pocketbase/pb_data/
 pocketbase/pb_public/
 *.zip
 .DS_Store
+pocketbase/server/pb_data/

@@ -9,11 +9,17 @@
 	let code = $state('');
 	let msg = $state<{ ok: boolean; text: string } | null>(null);
 
+	let reminderOn = $state(true);
+	let reminderMin = $state(100);
+	let pushMsg = $state<{ ok: boolean; text: string } | null>(null);
+
 	$effect(() => {
 		settings.load(true).then(() => {
 			url = settings.value?.mobilepay_url ?? '';
 			name = settings.value?.mobilepay_name ?? '';
 			code = settings.value?.mobilepay_code ?? '';
+			reminderOn = settings.value?.push_reminder_enabled ?? true;
+			reminderMin = settings.value?.push_reminder_min ?? 100;
 		});
 	});
 
@@ -31,6 +37,37 @@
 			msg = { ok: true, text: 'Gemt.' };
 		} catch (err) {
 			msg = { ok: false, text: errorMessage(err) };
+		}
+	}
+
+	let sending = $state(false);
+	async function sendRemindersNow() {
+		if (!confirm(`Send en påmindelse nu til alle, der skylder mindst ${reminderMin} kr. og har notifikationer slået til?`)) return;
+		pushMsg = null;
+		sending = true;
+		try {
+			const r = await pb.send<{ players: number; devices: number }>('/api/bk/push/reminders', { method: 'POST' });
+			pushMsg = { ok: true, text: `Sendt: ${r.players} spillere skylder mindst ${reminderMin} kr., ${r.devices} enheder fik besked.` };
+		} catch (err) {
+			pushMsg = { ok: false, text: errorMessage(err) };
+		} finally {
+			sending = false;
+		}
+	}
+
+	async function savePush(e: SubmitEvent) {
+		e.preventDefault();
+		pushMsg = null;
+		if (!settings.value) return (pushMsg = { ok: false, text: 'Indstillingerne findes ikke i databasen.' });
+		try {
+			await pb.collection('settings').update(settings.value.id, {
+				push_reminder_enabled: reminderOn,
+				push_reminder_min: Math.max(1, Math.round(reminderMin || 0))
+			});
+			await settings.load(true);
+			pushMsg = { ok: true, text: 'Gemt.' };
+		} catch (err) {
+			pushMsg = { ok: false, text: errorMessage(err) };
 		}
 	}
 </script>
@@ -62,6 +99,23 @@
 			så saldoen opdateres.
 		</p>
 	</section>
+
+	<section class="card">
+		<h2>Påmindelser</h2>
+		<p class="small muted">
+			Hver søndag kl. 18 får spillere, der skylder mindst beløbet herunder, en push-notifikation om at betale. Det kræver,
+			at spilleren har slået notifikationer til under <a href="/profil">Min profil</a> og ikke har fravalgt påmindelser.
+		</p>
+		<form class="stack" onsubmit={savePush}>
+			<label class="check"><input type="checkbox" bind:checked={reminderOn} /> Send ugentlig påmindelse</label>
+			<label>Når saldoen er mindst (kr.) <input type="number" min="1" step="1" bind:value={reminderMin} disabled={!reminderOn} /></label>
+			{#if pushMsg}<div class="alert {pushMsg.ok ? 'success' : 'error'}">{pushMsg.text}</div>{/if}
+			<div class="btnrow">
+				<button class="btn">Gem</button>
+				<button type="button" class="btn secondary" disabled={sending} onclick={sendRemindersNow}>Send påmindelse nu</button>
+			</div>
+		</form>
+	</section>
 </div>
 
 <style>
@@ -70,6 +124,20 @@
 	}
 	.two label {
 		flex: 1;
+	}
+	.btnrow {
+		display: flex;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+	.check {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.check input {
+		width: auto;
 	}
 	.note {
 		margin-top: 1rem;
