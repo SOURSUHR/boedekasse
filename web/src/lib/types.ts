@@ -55,6 +55,16 @@ export interface Payment extends RecordModel {
 	expand?: { player?: User; registered_by?: User };
 }
 
+export interface Expense extends RecordModel {
+	date: string;
+	amount: number;
+	description: string;
+	category: string;
+	paid_to: string;
+	receipt: string;
+	registered_by: string;
+}
+
 export interface Balance extends RecordModel {
 	name: string;
 	number: number;

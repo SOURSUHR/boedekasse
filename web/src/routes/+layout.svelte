@@ -69,10 +69,11 @@
 		else if (auth.user && path.startsWith('/admin') && !auth.isAdmin) goto('/');
 	});
 
-	type Tab = { href: string; label: string; icon: 'home' | 'list' | 'tag' | 'shield' | 'user' };
+	type Tab = { href: string; label: string; icon: 'home' | 'list' | 'tag' | 'shield' | 'user' | 'wallet' };
 	const tabs = $derived<Tab[]>([
 		{ href: '/', label: 'Oversigt', icon: 'home' },
 		{ href: '/boeder', label: 'Bøder', icon: 'list' },
+		{ href: '/kasse', label: 'Kassen', icon: 'wallet' },
 		{ href: '/takster', label: 'Takster', icon: 'tag' },
 		...(auth.isAdmin ? [{ href: '/admin', label: 'Admin', icon: 'shield' } as Tab] : []),
 		{ href: '/profil', label: 'Profil', icon: 'user' }
@@ -86,6 +87,7 @@
 		['/admin', 'Administration'],
 		['/boeder', 'Bøder'],
 		['/takster', 'Bødetakster'],
+		['/kasse', 'Kassen'],
 		['/profil', 'Min profil']
 	];
 	const title = $derived(titles.find(([p]) => page.url.pathname.startsWith(p))?.[1] ?? 'Bødekassen');

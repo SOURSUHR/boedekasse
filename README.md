@@ -83,6 +83,8 @@ Mails om nye bøder og sæsonbidrag sendes kun via Resend-API'et (ikke SMTP). De
 
 **Login-link og app:** Knappen i bøde- og sæsonbidragsmailene er et engangs-login-link (`/link?to=%2Fprofil#t=…`). Det gælder i 24 timer, kan kun bruges én gang og bruges til at logge ind, fx i Safari på iPhone, hvor man ikke deler login med den installerede app. Tokenet står efter `#`, så det kommer aldrig med i server- eller Cloudflare-logs, og det gemmes kun som en hash i `login_links`. Når appen åbnes fra hjemmeskærmen, gemmer den platformen i `users.app_platform` (iPhone/Android/computer). Mailen tilpasser `APP_HINT` efter platformen, og spillerlisten under Admin viser et 📱-mærke. På Android åbner links til siden den installerede app (`handle_links` i manifestet). Det kan iPhone ikke.
 
+**Kassen (`/kasse`):** Siden viser kassens saldo, som er alle indbetalinger minus alle udgifter, samlet indbetalt og udgifterne fordelt på kategori. Alle spillere kan se den. Administratorer registrerer og sletter udgifter på siden, og en udgift kan have en kvittering vedhæftet (billede eller PDF, beskyttet fil). Udgifterne ligger i `expenses`. Via MCP: `add_expense`, `list_expenses` og `delete_expense`. `app_status` viser også `expenses_total_kr` og `cash_balance_kr`.
+
 **Opret uden invitation:** Fjern fluebenet "Send velkomstmail", når du opretter spillere. Så kan du oprette hele truppen og give bøder, uden at nogen får besked. Spillere uden `users.invited` får ingen bøde- eller sæsonbidragsmails. Mails, der springes over, sendes heller ikke senere. Spillerlisten viser "Ikke inviteret" og en knap "Invitér alle". Den sender velkomstmails én ad gangen og sætter `invited`. Logger en spiller ind med en adgangskode fra en administrator, regnes spilleren også som inviteret. Via MCP: `create_user` med `send_invite: false` og `invite_pending` (kør først med `dry_run`). Spillere uden e-mail oprettes med en pladsholder som `navn@ingen-mail.invalid`. De vises som "Mangler e-mail" og springes over, når der inviteres, indtil e-mailen er rettet.
 
 Hver afsendt eller fejlet mail logges (`Resend: mail sendt` / `Resend: mail kunne ikke sendes`) og kan ses i PocketBase-loggen eller med MCP-værktøjet `read_logs`.
@@ -246,6 +248,7 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
 | `settings` | Én post med MobilePay Box-link, -navn og -kode, påmindelse (`push_reminder_enabled`, `push_reminder_min`) og `facebook_group_url` |
 | `login_links` | Engangs-login-links fra mails (hash, udløb, brugt). Kun serveren har adgang |
+| `expenses` | Udgifter betalt af kassen (dato, beløb, beskrivelse, kategori, udbetalt til, kvittering). Alle kan se dem, kun administratorer kan ændre |
 | `push_subscriptions` | Push-abonnementer, ét pr. enhed (kun serveren har adgang). Spillerens valg ligger i `users.push_prefs` |
 | `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |
 
