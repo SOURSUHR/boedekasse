@@ -18,6 +18,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - Officiel prisliste (bødetakster)
 - **Betal med MobilePay**: knap der åbner MobilePay direkte på holdets MobilePay Box med det skyldige beløb vist (QR-kode på computer)
 - Profil: ret navn, skift adgangskode, se egne indbetalinger
+- **E-mail** ved nye bøder og sæsonbidrag (kan slås fra)
 - **Push-notifikationer** ved nye bøder, indbetalinger og sæsonbidrag samt ugentlig påmindelse – hver type kan slås til og fra
 
 **Bødekasse-administrator**
@@ -27,6 +28,7 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - **Velkomstmail** til nye spillere med link, hvor de selv vælger adgangskode (✉️ sender den igen)
 - Redigér bødetakster (ændringer påvirker ikke allerede givne bøder)
 - Indstillinger: link, navn og kode for MobilePay Box (seedet med *Bødekassen Talentholdet*, 5819RD) og ugentlig påmindelse (til/fra og beløbsgrænse)
+- **Facebook-opslag**: lav en tekst med status, rangliste, periodens bøder, skyldnerliste og MobilePay-link, ret den og kopiér den ind i holdets Facebook-gruppe
 - Månedens kåringer: forslag til **F03 Månedens duks** (færrest bøder i beløb sidste måned)
 - **S01 Sæsonbidrag** tildeles automatisk alle aktive spillere den 1. i hver måned (kan også køres manuelt; ingen får det to gange)
 
@@ -61,6 +63,8 @@ Sæt `RESEND_API_KEY`, så sendes alle mails over Resends HTTP-API (port 443) i 
 |---|---|---|
 | Velkomstmail | `bk-velkomst` | `NAVN`, `INTRO`, `LINK`, `LOGIN_EMAIL` |
 | Glemt adgangskode | `bk-nulstil-adgangskode` | `NAVN`, `LINK` |
+| Ny bøde | `bk-ny-boede` | `NAVN`, `BOEDE`, `BELOEB`, `KOMMENTAR`, `GIVET_AF`, `DATO`, `SALDO`, `LINK` |
+| Sæsonbidrag (S01) | `bk-saesonbidrag` | `NAVN`, `MAANED`, `BELOEB`, `SALDO`, `LINK` |
 
 Skabelonerne skal være **publiceret** i Resend. Variablerne bruges med `{{{NAVN}}}` osv. og escapes af appen, før de sendes. Afsender er `MAIL_SENDER_ADDRESS`/`MAIL_SENDER_NAME`, hvis de er sat, ellers skabelonens egen afsender.
 
@@ -69,9 +73,13 @@ Skabelonerne skal være **publiceret** i Resend. Variablerne bruges med `{{{NAVN
 | `RESEND_API_KEY` | `re_…` | API-nøgle med *Sending access* |
 | `RESEND_TEMPLATE_INVITE` | `bk-velkomst` | Valgfri – anden skabelon til velkomstmailen |
 | `RESEND_TEMPLATE_RESET` | `bk-nulstil-adgangskode` | Valgfri – anden skabelon til "glemt adgangskode" |
+| `RESEND_TEMPLATE_FINE` | `bk-ny-boede` | Valgfri – anden skabelon til mail om ny bøde |
+| `RESEND_TEMPLATE_MONTHLY` | `bk-saesonbidrag` | Valgfri – anden skabelon til mail om sæsonbidrag |
 | `MAIL_SENDER_ADDRESS` | `boeder@xn--bdekasse-54a.com` | Afsenderadresse (domænet skal være verificeret hos udbyderen) |
 | `MAIL_SENDER_NAME` | `Bødekassen` | Afsendernavn |
 | `APP_URL` | `https://xn--bdekasse-54a.com` | Appens adresse, bruges i linkene |
+
+Mails om nye bøder og sæsonbidrag sendes kun via Resend-API'et (ikke SMTP). De sendes fra en kø med ca. 0,6 sek. imellem, så Resends grænse på 2 kald i sekundet overholdes, når sæsonbidraget tildeles hele holdet. Spillerne kan slå dem fra under **Min profil → E-mails** (gemmes i `users.push_prefs` som `mail_fines`/`mail_monthly`).
 
 Hver afsendt eller fejlet mail logges (`Resend: mail sendt` / `Resend: mail kunne ikke sendes`) og kan ses i PocketBase-loggen eller med MCP-værktøjet `read_logs`.
 
@@ -217,7 +225,7 @@ Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 
 pocketbase/
   pb_migrations/   # datamodel, adgangsregler og seed af takster
   pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoints, mails, MCP-server (/mcp)
-  server/          # PocketBase-build (Go) med Web Push-notifikationer
+  server/          # PocketBase-build (Go) med Web Push og mails om bøder/sæsonbidrag
 web/               # SvelteKit-frontend (SPA)
 Dockerfile         # samlet image: PocketBase + bygget frontend
 ```
@@ -232,7 +240,7 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
 | `payments` | Indbetalinger. `external_id` er MobilePay-transaktionen ved import (forhindrer dobbeltregistrering) |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
-| `settings` | Én post med MobilePay Box-link, -navn og -kode samt påmindelse (`push_reminder_enabled`, `push_reminder_min`) |
+| `settings` | Én post med MobilePay Box-link, -navn og -kode, påmindelse (`push_reminder_enabled`, `push_reminder_min`) og `facebook_group_url` |
 | `push_subscriptions` | Push-abonnementer, ét pr. enhed (kun serveren har adgang). Spillerens valg ligger i `users.push_prefs` |
 | `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |
 

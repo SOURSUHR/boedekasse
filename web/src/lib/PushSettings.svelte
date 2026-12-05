@@ -78,7 +78,9 @@
 	async function savePref(key: PushPref) {
 		msg = null;
 		try {
-			await pb.collection('users').update(auth.user!.id, { push_prefs: { ...prefs } });
+			await pb.collection('users').update(auth.user!.id, {
+				push_prefs: { ...((auth.user?.push_prefs ?? {}) as Record<string, boolean>), ...prefs }
+			});
 			await auth.refresh();
 		} catch (err) {
 			prefs[key] = !prefs[key];

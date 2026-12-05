@@ -9,7 +9,9 @@ export interface User extends RecordModel {
 	active: boolean;
 	number: number;
 	avatar: string;
-	push_prefs?: Partial<Record<'fines' | 'payments' | 'monthly' | 'reminders', boolean>> | null;
+	push_prefs?: Partial<
+		Record<'fines' | 'payments' | 'monthly' | 'reminders' | 'mail_fines' | 'mail_monthly', boolean>
+	> | null;
 }
 
 export interface FineTypeData {
@@ -67,4 +69,5 @@ export interface Settings extends RecordModel {
 	mobilepay_code: string;
 	push_reminder_enabled: boolean;
 	push_reminder_min: number;
+	facebook_group_url: string;
 }

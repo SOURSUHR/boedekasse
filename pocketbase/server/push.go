@@ -48,6 +48,7 @@ type pusher struct {
 	privateKey string
 	subject    string
 	client     *http.Client
+	mail       *mailer
 }
 
 func (p *pusher) enabled() bool { return p.publicKey != "" && p.privateKey != "" }
@@ -78,6 +79,7 @@ func registerPush(app *pocketbase.PocketBase) {
 		privateKey: env("VAPID_PRIVATE_KEY"),
 		subject:    env("VAPID_SUBJECT"),
 		client:     &http.Client{Timeout: 15 * time.Second},
+		mail:       newMailer(),
 	}
 	if p.subject == "" {
 		p.subject = env("APP_URL")
@@ -171,9 +173,9 @@ func registerPush(app *pocketbase.PocketBase) {
 		return se.Next()
 	})
 
-	// Ny bøde (også automatisk sæsonbidrag)
+	// Ny bøde (også automatisk sæsonbidrag): push og e-mail
 	app.OnRecordAfterCreateSuccess("fines").BindFunc(func(e *core.RecordEvent) error {
-		if p.enabled() {
+		if p.enabled() || p.mail.enabled() {
 			fine := e.Record
 			routine.FireAndForget(func() { p.notifyFine(app, fine) })
 		}
@@ -203,6 +205,9 @@ func registerPush(app *pocketbase.PocketBase) {
 // sendToUser sender til alle brugerens enheder og returnerer antal leverede.
 // pref = "" sender uanset brugerens valg (fx testnotifikation).
 func (p *pusher) sendToUser(app core.App, userID, pref string, msg pushMessage) int {
+	if !p.enabled() {
+		return 0
+	}
 	user, err := app.FindRecordById("users", userID)
 	if err != nil || !user.GetBool("active") {
 		return 0
@@ -226,13 +231,25 @@ func (p *pusher) sendToUser(app core.App, userID, pref string, msg pushMessage) 
 			VAPIDPublicKey:  p.publicKey,
 			VAPIDPrivateKey: p.privateKey,
 			TTL:             24 * 60 * 60,
-			Urgency:         webpush.UrgencyNormal,
+			// webpush-go fylder som standard op til 4096 byte, så den krypterede
+			// besked bliver ca. 4,2 KB. Apple (iPhone) tager imod den med 201,
+			// men viser den ikke. 2048 er rigeligt til vores korte beskeder.
+			RecordSize: 2048,
+			Urgency:    webpush.UrgencyNormal,
 		})
 		if err != nil {
 			app.Logger().Error("Push kunne ikke sendes", "user", userID, "tag", msg.Tag, "error", err.Error())
 			continue
 		}
 		resp.Body.Close()
+		host := s.GetString("endpoint")
+		if i := strings.Index(host, "://"); i >= 0 {
+			host = host[i+3:]
+		}
+		if i := strings.Index(host, "/"); i >= 0 {
+			host = host[:i]
+		}
+		app.Logger().Info("Push-svar", "user", userID, "tag", msg.Tag, "service", host, "status", resp.StatusCode, "apns-id", resp.Header.Get("apns-id"))
 		switch {
 		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 			// Abonnementet er udløbet eller trukket tilbage på enheden
@@ -283,10 +300,13 @@ func (p *pusher) notifyFine(app core.App, fine *core.Record) {
 	label := strings.TrimSpace(ft.GetString("code") + " " + ft.GetString("description"))
 
 	if ft.GetBool("auto_monthly") {
-		month := ""
+		month, monthYear := "", ""
 		if d := fine.GetDateTime("date"); !d.IsZero() {
-			month = " for " + danishMonths[d.Time().In(copenhagen()).Month()-1]
+			t := d.Time().In(copenhagen())
+			month = " for " + danishMonths[t.Month()-1]
+			monthYear = fmt.Sprintf("%s %d", danishMonths[t.Month()-1], t.Year())
 		}
+		p.mail.mailFine(app, fine, label, true, monthYear)
 		p.sendToUser(app, playerID, prefMonthly, pushMessage{
 			Title: "Sæsonbidrag 📅",
 			Body:  fmt.Sprintf("%s – %d kr. er tilføjet%s.%s", label, amount, month, saldoText(app, playerID)),
@@ -303,6 +323,7 @@ func (p *pusher) notifyFine(app core.App, fine *core.Record) {
 		}
 		label += fmt.Sprintf(" (%d × %s)", q, unit)
 	}
+	p.mail.mailFine(app, fine, label, false, "")
 	body := fmt.Sprintf("%s – %d kr.", label, amount)
 	if c := strings.TrimSpace(fine.GetString("comment")); c != "" {
 		body += " “" + c + "”"

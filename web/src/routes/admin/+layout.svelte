@@ -9,6 +9,7 @@
 		{ href: '/admin/indbetalinger', label: 'Indbetalinger' },
 		{ href: '/admin/spillere', label: 'Spillere' },
 		{ href: '/admin/takster', label: 'Takster' },
+		{ href: '/admin/facebook', label: 'Facebook-opslag' },
 		{ href: '/admin/indstillinger', label: 'Indstillinger' }
 	];
 </script>
