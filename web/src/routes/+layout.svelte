@@ -6,6 +6,7 @@
 	import { onMount } from 'svelte';
 	import Icon from '$lib/Icon.svelte';
 	import InstallPrompt from '$lib/InstallPrompt.svelte';
+	import PushPrompt from '$lib/PushPrompt.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -98,6 +99,7 @@
 
 	<main>
 		<InstallPrompt />
+		<PushPrompt />
 		{#key refreshKey}
 			{@render children()}
 		{/key}

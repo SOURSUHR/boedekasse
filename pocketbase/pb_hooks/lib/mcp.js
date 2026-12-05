@@ -293,6 +293,11 @@ const TOOLS = [
         paid_total_kr: paid,
         outstanding_kr: fines - paid,
         mail: (() => { const m = require(`${__hooks}/lib/mail.js`).mailInfo(app); return { enabled: m.enabled, via: m.via, host: m.host, sender: m.sender, app_url: m.appURL } })(),
+        push: {
+          enabled: !!($os.getenv("VAPID_PUBLIC_KEY") && $os.getenv("VAPID_PRIVATE_KEY")),
+          devices: app.countRecords("push_subscriptions"),
+          reminder_enabled: (() => { try { return app.findFirstRecordByFilter("settings", "id != ''").getBool("push_reminder_enabled") } catch (_) { return false } })(),
+        },
         errors_last_24h: errs.length ? errs[0].n : 0,
       }
     },

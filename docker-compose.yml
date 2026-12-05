@@ -27,6 +27,10 @@ services:
       SMTP_TLS: ${SMTP_TLS:-}
       MAIL_SENDER_ADDRESS: ${MAIL_SENDER_ADDRESS:-}
       MAIL_SENDER_NAME: ${MAIL_SENDER_NAME:-Bødekassen}
+      # Push-notifikationer – lav nøglerne med: docker compose run --rm boedekasse /pb/pocketbase vapid
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       # MCP-server på /mcp (Claude m.fl.) – se README
       MCP_ENABLED: ${MCP_ENABLED:-false}   # true = OAuth-login, fx connector i claude.ai
       MCP_TOKEN: ${MCP_TOKEN:-}            # valgfrit fast token (min. 32 tegn), fx til Claude Code
