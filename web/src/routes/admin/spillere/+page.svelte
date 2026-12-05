@@ -1,9 +1,10 @@
 <script lang="ts">
-	const appLabels: Record<string, string> = { ios: 'iPhone', android: 'Android', desktop: 'Computer' };
 	import { pb } from '$lib/pb';
 	import { auth } from '$lib/auth.svelte';
 	import type { User, Role } from '$lib/types';
 	import { errorMessage } from '$lib/format';
+
+	const appLabels: Record<string, string> = { ios: 'iPhone', android: 'Android', desktop: 'Computer' };
 
 	let users = $state<User[]>([]);
 	let showInactive = $state(false);
@@ -21,7 +22,12 @@
 	let password = $state('');
 	let busy = $state(false);
 	let msg = $state<{ ok: boolean; text: string } | null>(null);
-	let sendInviteMail = $state(true);
+	// Husk valget, så man kan oprette mange spillere uden invitation i træk
+	let sendInviteMail = $state(typeof localStorage === 'undefined' || localStorage.getItem('bk-invite-mail') !== '0');
+	$effect(() => {
+		localStorage.setItem('bk-invite-mail', sendInviteMail ? '1' : '0');
+	});
+	let bulk = $state<{ done: number; total: number } | null>(null);
 	let mailEnabled = $state<boolean | null>(null);
 	let inviting = $state<string | null>(null);
 
@@ -44,8 +50,31 @@
 	}
 
 	async function resendInvite(u: User) {
-		if (!confirm(`Send en ny velkomstmail til ${u.name} (${u.email})?`)) return;
+		const what = u.invited ? 'en ny velkomstmail' : 'velkomstmail';
+		if (!confirm(`Send ${what} til ${u.name} (${u.email})?`)) return;
 		msg = await invite(u);
+		load();
+	}
+
+	// Spillere oprettet uden invitation (de får ingen mails endnu)
+	const pending = $derived(users.filter((u) => u.active && !u.invited));
+
+	async function inviteAll() {
+		const list = [...pending];
+		if (!confirm(`Send velkomstmail til ${list.length} spillere, der ikke er inviteret endnu?`)) return;
+		bulk = { done: 0, total: list.length };
+		const failed: string[] = [];
+		for (const u of list) {
+			const r = await invite(u);
+			if (!r.ok) failed.push(`${u.name}: ${r.text}`);
+			bulk = { done: bulk.done + 1, total: list.length };
+			await new Promise((res) => setTimeout(res, 700)); // Resend tillader få mails i sekundet
+		}
+		bulk = null;
+		msg = failed.length
+			? { ok: false, text: `${list.length - failed.length} af ${list.length} er inviteret. Fejlede: ${failed.join('; ')}` }
+			: { ok: true, text: `Velkomstmail sendt til ${list.length} spillere.` };
+		load();
 	}
 
 	async function load() {
@@ -140,7 +169,6 @@
 				if (editing.id === auth.user?.id) await auth.refresh();
 			} else {
 				const willMail = sendInviteMail && mailEnabled;
-				if (!password && !willMail) throw new Error('Angiv en startadgangskode, eller send en velkomstmail.');
 				if (!password) {
 					// Spilleren vælger selv adgangskode via linket i mailen
 					const pw = randomPassword(24);
@@ -153,7 +181,9 @@
 					const r = await invite({ id: created.id, name: created.name });
 					msg = r.ok ? { ok: true, text: `${name} er oprettet, og der er sendt en velkomstmail.` } : { ok: false, text: `${name} er oprettet, men mailen fejlede: ${r.text}` };
 				} else {
-					msg = { ok: true, text: `${name} er oprettet. Giv spilleren e-mail og adgangskode.` };
+					msg = password
+						? { ok: true, text: `${name} er oprettet. Giv spilleren e-mail og adgangskode.` }
+						: { ok: true, text: `${name} er oprettet uden invitation. Spilleren får ingen mails, før du inviterer.` };
 				}
 			}
 			reset();
@@ -224,6 +254,9 @@
 					<input type="checkbox" bind:checked={sendInviteMail} disabled={!mailEnabled} />
 					Send velkomstmail med link til at vælge adgangskode
 				</label>
+				{#if !sendInviteMail}
+					<p class="small muted nomail">Spilleren oprettes uden invitation og får ingen mails om bøder eller sæsonbidrag, før du inviterer (fx alle på én gang nedenfor).</p>
+				{/if}
 				{#if mailEnabled === false}
 					<p class="small muted nomail">Der er ikke sat mail op endnu (Resend-API eller SMTP), så der kan ikke sendes mails.</p>
 				{/if}
@@ -242,6 +275,15 @@
 			<span class="spacer"></span>
 			<label class="check small"><input type="checkbox" bind:checked={showInactive} /> Vis inaktive</label>
 		</div>
+		{#if pending.length && mailEnabled}
+			<div class="alert info row">
+				<span>{pending.length} {pending.length === 1 ? 'spiller er' : 'spillere er'} ikke inviteret endnu og får ingen mails.</span>
+				<span class="spacer"></span>
+				<button class="btn small" disabled={!!bulk} onclick={inviteAll}>
+					{bulk ? `Sender ${bulk.done}/${bulk.total} …` : `Invitér alle (${pending.length})`}
+				</button>
+			</div>
+		{/if}
 		<table>
 			<tbody>
 				{#each visible as u (u.id)}
@@ -251,6 +293,7 @@
 							<strong>{u.name}</strong>
 							{#if u.role === 'admin'}<span class="badge admin">Admin</span>{/if}
 							{#if !u.active}<span class="badge">Inaktiv</span>{/if}
+							{#if !u.invited}<span class="badge" title="Får ingen mails, før spilleren er inviteret">Ikke inviteret</span>{/if}
 							{#if u.app_platform}
 								<span class="badge app" title="Har åbnet den installerede app">📱 {appLabels[u.app_platform] ?? u.app_platform}</span>
 							{/if}
@@ -258,7 +301,7 @@
 						</td>
 						<td class="right actions">
 							{#if mailEnabled}
-								<button class="btn secondary small" title="Send velkomstmail igen" disabled={inviting === u.id} onclick={() => resendInvite(u)}>✉️</button>
+								<button class="btn secondary small" title={u.invited ? 'Send velkomstmail igen' : 'Send velkomstmail'} disabled={inviting === u.id} onclick={() => resendInvite(u)}>✉️</button>
 							{/if}
 							<button class="btn secondary small" onclick={() => edit(u)}>Rediger</button>
 							{#if u.id !== auth.user?.id}

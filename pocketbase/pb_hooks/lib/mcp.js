@@ -176,6 +176,7 @@ function userOut(u, phone) {
     phone: phone || null,
     app: u.getString("app_platform") || null,
     verified: u.verified(),
+    invited: !!u.getString("invited"),
     created: u.getString("created"),
   }
 }
@@ -367,7 +368,7 @@ const TOOLS = [
         role: { type: "string", enum: ["player", "admin"], description: "Standard: player." },
         number: { type: "integer", minimum: 0, maximum: 99, description: "Trøjenummer." },
         phone: { type: "string", description: "Mobilnummer (8 cifre, bruges til at matche MobilePay-indbetalinger)." },
-        send_invite: { type: "boolean", description: "Send velkomstmail. Standard: true." },
+        send_invite: { type: "boolean", description: "Send velkomstmail. Standard: true. Med false oprettes spilleren uden invitation og får ingen mails, før invite_pending eller send_invite sendes." },
       },
     },
     run(app, a, ctx) {
@@ -482,6 +483,37 @@ const TOOLS = [
       if (!mailEnabled(app)) fail("Der er ikke sat mail op (RESEND_API_KEY eller SMTP).")
       require(`${__hooks}/lib/mail.js`).sendInvite(app, u, ctx.user ? ctx.user.getString("name") : "")
       return { sent: true, email: u.email() }
+    },
+  },
+  {
+    name: "invite_pending",
+    title: "Invitér alle ikke-inviterede",
+    description:
+      "Sender velkomstmail til alle aktive spillere, der er oprettet uden invitation. Kør først med dry_run=true (standard) for at se, hvem der får mail.",
+    annotations: WRITE,
+    inputSchema: {
+      type: "object",
+      properties: { dry_run: { type: "boolean", description: "Vis kun hvem der ville få mail. Standard: true." } },
+    },
+    run(app, a, ctx) {
+      const pending = app.findRecordsByFilter("users", "active = true && invited = ''", "name", 0, 0)
+      const list = pending.map((u) => ({ id: u.id, name: u.getString("name"), email: u.email() }))
+      if (a.dry_run !== false) return { dry_run: true, count: list.length, players: list }
+      if (!mailEnabled(app)) fail("Der er ikke sat mail op (RESEND_API_KEY eller SMTP).")
+      const { sendInvite } = require(`${__hooks}/lib/mail.js`)
+      const by = ctx.user ? ctx.user.getString("name") : ""
+      const sent = []
+      const failed = []
+      pending.forEach((u, i) => {
+        if (i > 0) sleep(600) // Resend tillader få mails i sekundet
+        try {
+          sendInvite(app, u, by)
+          sent.push(u.getString("name"))
+        } catch (err) {
+          failed.push({ name: u.getString("name"), error: String(err) })
+        }
+      })
+      return { sent: sent.length, failed, players: sent }
     },
   },
   {

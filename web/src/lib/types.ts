@@ -11,6 +11,7 @@ export interface User extends RecordModel {
 	avatar: string;
 	app_platform?: '' | 'ios' | 'android' | 'desktop';
 	app_seen?: string;
+	invited?: string;
 	push_prefs?: Partial<
 		Record<'fines' | 'payments' | 'monthly' | 'reminders' | 'mail_fines' | 'mail_monthly', boolean>
 	> | null;
