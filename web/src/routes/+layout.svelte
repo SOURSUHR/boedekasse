@@ -7,6 +7,9 @@
 	import Icon from '$lib/Icon.svelte';
 	import InstallPrompt from '$lib/InstallPrompt.svelte';
 	import PushPrompt from '$lib/PushPrompt.svelte';
+	import { pb } from '$lib/pb';
+	import { isIOS, isStandalone } from '$lib/push';
+	import { safeNext } from '$lib/format';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -14,7 +17,10 @@
 	let refreshKey = $state(0);
 
 	onMount(() => {
-		auth.refresh().then(() => (ready = true));
+		auth.refresh().then(() => {
+			ready = true;
+			reportAppSeen();
+		});
 
 		// Hent ny service worker med det samme – en app på iPhonens hjemmeskærm
 		// kan ellers køre videre med en gammel version i lang tid
@@ -34,14 +40,26 @@
 		return () => document.removeEventListener('visibilitychange', onVisibility);
 	});
 
-	const publicRoutes = ['/login'];
+	// Fortæl serveren at appen er installeret (åbnet fra hjemmeskærmen) – højst én gang i døgnet
+	function reportAppSeen() {
+		if (!auth.user || !isStandalone()) return;
+		const key = `bk-app-seen-${auth.user.id}`;
+		if (Date.now() - Number(localStorage.getItem(key) ?? 0) < 20 * 3600 * 1000) return;
+		const ua = navigator.userAgent;
+		const platform = isIOS() ? 'ios' : /android/i.test(ua) ? 'android' : 'desktop';
+		pb.send('/api/bk/app/seen', { method: 'POST', body: { platform } })
+			.then(() => localStorage.setItem(key, String(Date.now())))
+			.catch(() => {});
+	}
+
+	const publicRoutes = ['/login', '/link'];
 	const isPublic = (p: string) => publicRoutes.includes(p) || p.startsWith('/adgangskode/');
 
 	$effect(() => {
 		if (!ready) return;
 		const path = page.url.pathname;
-		if (!auth.user && !isPublic(path)) goto('/login');
-		else if (auth.user && path === '/login') goto('/');
+		if (!auth.user && !isPublic(path)) goto(path === '/' ? '/login' : `/login?next=${encodeURIComponent(path)}`);
+		else if (auth.user && path === '/login') goto(safeNext(page.url.searchParams.get('next')));
 		else if (auth.user && path.startsWith('/admin') && !auth.isAdmin) goto('/');
 	});
 

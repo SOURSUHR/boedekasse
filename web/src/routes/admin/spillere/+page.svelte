@@ -1,4 +1,5 @@
 <script lang="ts">
+	const appLabels: Record<string, string> = { ios: 'iPhone', android: 'Android', desktop: 'Computer' };
 	import { pb } from '$lib/pb';
 	import { auth } from '$lib/auth.svelte';
 	import type { User, Role } from '$lib/types';
@@ -250,6 +251,9 @@
 							<strong>{u.name}</strong>
 							{#if u.role === 'admin'}<span class="badge admin">Admin</span>{/if}
 							{#if !u.active}<span class="badge">Inaktiv</span>{/if}
+							{#if u.app_platform}
+								<span class="badge app" title="Har åbnet den installerede app">📱 {appLabels[u.app_platform] ?? u.app_platform}</span>
+							{/if}
 							<div class="small muted">{u.email}{#if phones[u.id]} · {fmtPhone(phones[u.id].phone)}{/if}</div>
 						</td>
 						<td class="right actions">
