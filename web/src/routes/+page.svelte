@@ -107,7 +107,7 @@
 		<div class="card stat">
 			<span class="label">Bødekassen i alt</span>
 			<span class="value">{formatKr(totals.fines)}</span>
-			<span class="small muted">Indbetalt: {formatKr(totals.paid)}</span>
+			<span class="small muted">Indbetalt: {formatKr(totals.paid)} · <a href="/kasse">Se kassen og udgifter</a></span>
 		</div>
 		<div class="card stat">
 			<span class="label">Udestående</span>

@@ -181,6 +181,26 @@ function userOut(u, phone) {
   }
 }
 
+function sumExpenses(app) {
+  const r = arrayOf(new DynamicModel({ s: 0 }))
+  app.db().newQuery("SELECT COALESCE(SUM(amount), 0) AS s FROM expenses").all(r)
+  return r.length ? r[0].s : 0
+}
+
+const EXPENSE_CATEGORIES = ["Øl og mad", "Arrangement", "Udstyr", "Gebyr", "Andet"]
+
+function expenseOut(x) {
+  return {
+    id: x.id,
+    date: x.getString("date"),
+    amount_kr: x.getInt("amount"),
+    description: x.getString("description"),
+    category: x.getString("category") || null,
+    paid_to: x.getString("paid_to") || null,
+    has_receipt: !!x.getString("receipt"),
+  }
+}
+
 function fineTypeOut(t) {
   return {
     id: t.id,
@@ -300,6 +320,8 @@ const TOOLS = [
         paid_total_kr: paid,
         outstanding_kr: owed,
         prepaid_credit_kr: credit,
+        expenses_total_kr: sumExpenses(app),
+        cash_balance_kr: paid - sumExpenses(app),
         mail: (() => { const m = require(`${__hooks}/lib/mail.js`).mailInfo(app); return { enabled: m.enabled, via: m.via, host: m.host, sender: m.sender, app_url: m.appURL } })(),
         push: {
           enabled: !!($os.getenv("VAPID_PUBLIC_KEY") && $os.getenv("VAPID_PRIVATE_KEY")),
@@ -515,6 +537,76 @@ const TOOLS = [
         }
       })
       return { sent: sent.length, failed, players: sent }
+    },
+  },
+  {
+    name: "list_expenses",
+    title: "Vis udgifter og kassebeholdning",
+    description: "Viser bødekassens udgifter (nyeste først) og kassens saldo: alle indbetalinger minus alle udgifter.",
+    annotations: READ,
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Fra og med dato, fx 2026-08-01." },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "Standard: 100." },
+      },
+    },
+    run(app, a) {
+      const from = dateArg(a.from, "from").replace("T", " ")
+      const limit = intArg(a.limit, "limit", { min: 1, max: 500, def: 100 })
+      const list = app.findRecordsByFilter("expenses", from ? "date >= {:from}" : "", "-date,-created", limit, 0, from ? { from } : {})
+      const paid = arrayOf(new DynamicModel({ s: 0 }))
+      app.db().newQuery("SELECT COALESCE(SUM(amount), 0) AS s FROM payments").all(paid)
+      const paidIn = paid.length ? paid[0].s : 0
+      const spent = sumExpenses(app)
+      return { paid_in_total_kr: paidIn, expenses_total_kr: spent, cash_balance_kr: paidIn - spent, expenses: list.map(expenseOut) }
+    },
+  },
+  {
+    name: "add_expense",
+    title: "Registrér udgift",
+    description: "Registrerer en udgift betalt af bødekassen (fx øl, arrangement, udlæg eller MobilePay-gebyr). Udgifter er synlige for alle spillere.",
+    annotations: WRITE,
+    inputSchema: {
+      type: "object",
+      required: ["amount", "description"],
+      properties: {
+        amount: { type: "integer", minimum: 1, description: "Beløb i hele kroner." },
+        description: { type: "string", description: "Hvad pengene gik til." },
+        category: { type: "string", enum: EXPENSE_CATEGORIES, description: "Standard: Andet." },
+        paid_to: { type: "string", description: "Hvem pengene blev udbetalt til (fx en spiller, der har lagt ud)." },
+        date: { type: "string", description: "Standard: nu." },
+      },
+    },
+    run(app, a, ctx) {
+      const amount = intArg(a.amount, "amount", { min: 1, max: 1000000 })
+      if (amount === undefined) fail("amount mangler.")
+      const description = str(a.description).slice(0, 200)
+      if (!description) fail("description mangler.")
+      const category = str(a.category) || "Andet"
+      if (EXPENSE_CATEGORIES.indexOf(category) < 0) fail(`category skal være en af: ${EXPENSE_CATEGORIES.join(", ")}.`)
+      const r = new Record(app.findCollectionByNameOrId("expenses"))
+      r.set("amount", amount)
+      r.set("description", description)
+      r.set("category", category)
+      r.set("paid_to", str(a.paid_to).slice(0, 100))
+      r.set("date", dateArg(a.date, "date") || new Date().toISOString())
+      if (ctx.user) r.set("registered_by", ctx.user.id)
+      app.save(r)
+      return { created: expenseOut(r), expenses_total_kr: sumExpenses(app) }
+    },
+  },
+  {
+    name: "delete_expense",
+    title: "Slet udgift",
+    description: "Sletter en fejlregistreret udgift.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string", description: "Udgiftens id (fra list_expenses)." } } },
+    run(app, a) {
+      const r = app.findRecordById("expenses", str(a.id))
+      const out = expenseOut(r)
+      app.delete(r)
+      return { deleted: out }
     },
   },
   {
