@@ -45,7 +45,8 @@ Herefter ligger *Bødekassen* som et ikon på hjemmeskærmen. Appen husker login
 Betalingsknappen bruger linket fra MobilePay Box'ens QR-kode (`https://qr.mobilepay.dk/box/<id>/pay-in`). På en telefon med MobilePay åbner det appen direkte på Box'en.
 
 - **Beløbet udfyldes ikke automatisk.** MobilePay Box-links kan ikke have et forudfyldt beløb. Appen viser derfor det skyldige beløb (tryk for at kopiere) og beder spilleren skrive sit navn i beskeden.
-- **Indbetalinger registreres manuelt.** MobilePay Box har ingen API, så administratoren registrerer indbetalingerne under *Administration → Indbetalinger*.
+- **Indbetalinger registreres manuelt eller via udtræk.** MobilePay Box har ingen API. Administratoren registrerer indbetalingerne under *Administration → Indbetalinger*, eller giver Claude et udtræk fra Box'en (CSV, Excel, PDF eller skærmbillede) via MCP-værktøjet `import_mobilepay` (se nedenfor).
+- **Mobilnummer på spillerne.** Udtrækket matches på betalerens mobilnummer, så giv spillerne et nummer under *Administration → Spillere* (eller med `update_user`). Numrene kan kun ses af administratorer. Matcher en betaling i stedet på navn, gemmes nummeret automatisk til næste gang.
 
 ## E-mails
 
@@ -128,14 +129,27 @@ Tokenet giver fuld administratoradgang, så behandl det som en adgangskode. Skif
 |---|---|
 | `app_status` | Overblik: spillere, bøder, indbetalinger, udestående, mailopsætning, fejl seneste døgn |
 | `read_logs` | Læser PocketBase-loggen (API-kald, fejl, cron, mails) med filter på niveau, tidsrum og tekst |
-| `list_users` | Spillere med rolle, aktiv-status, nummer og saldo |
+| `list_users` | Spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (`without_phone` viser dem uden nummer) |
 | `create_user` | Opretter spiller/admin og sender velkomstmail |
-| `update_user` | Ret navn, e-mail, rolle, nummer; deaktivér med `active=false` |
+| `update_user` | Ret navn, e-mail, rolle, trøjenummer, mobilnummer; deaktivér med `active=false` |
 | `send_invite` | Sender velkomstmailen igen |
 | `list_fine_types` | Bødetaksterne |
 | `list_fines` | Bøder, filtreret på spiller og periode |
 | `give_fine` | Giv bøde til én eller flere spillere (beløb/point beregnes fra taksten) |
 | `register_payment` | Registrér indbetaling |
+| `import_mobilepay` | Registrér indbetalinger fra et MobilePay Box-udtræk (se nedenfor) |
+
+Spillere kan angives med id, fulde navn, trøjenummer (`#7`) eller mobilnummer – fx *"Giv #7 og Peter Madsen en Ø05"*.
+
+### Udtræk fra MobilePay Box
+
+Giv Claude udtrækket (fil eller skærmbillede) og bed om at registrere indbetalingerne. Claude læser transaktionerne ud og kalder `import_mobilepay`, først som prøvekørsel (`dry_run`) og derefter for alvor. Hver betaling matches til en spiller på:
+
+1. mobilnummer,
+2. betalerens navn (= spillerens fulde navn),
+3. spillerens fulde navn i beskeden (fx *"for Ole Jensen"*).
+
+Betalinger der ikke kan matches, vises som *ukendt betaler*, så Claude kan spørge, hvem de er fra. Samme transaktion registreres aldrig to gange, og en betaling der ligner en allerede manuelt registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre man beder om det. Udbetalinger og negative beløb ignoreres.
 
 Der kan ikke slettes noget via MCP; spillere deaktiveres i stedet. Alle ændringer logges som `MCP: <værktøj>` med hvem der gjorde det, og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
 
@@ -183,9 +197,10 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | Collection | Indhold |
 |---|---|
 | `users` | Spillere (auth). Ekstra felter: `role` (`player`/`admin`), `active`, `number` |
+| `player_phones` | Spillernes mobilnumre (kun administratorer kan se dem) |
 | `fine_types` | Bødetakster |
 | `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
-| `payments` | Indbetalinger |
+| `payments` | Indbetalinger. `external_id` er MobilePay-transaktionen ved import (forhindrer dobbeltregistrering) |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
 | `settings` | Én post med MobilePay Box-link, -navn og -kode |
 | `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |

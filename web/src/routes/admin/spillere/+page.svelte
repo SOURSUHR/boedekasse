@@ -12,6 +12,9 @@
 	let name = $state('');
 	let email = $state('');
 	let number = $state<number | null>(null);
+	let phone = $state('');
+	// Mobilnumre ligger i player_phones (kun synlige for administratorer)
+	let phones = $state<Record<string, { id: string; phone: string }>>({});
 	let role = $state<Role>('player');
 	let active = $state(true);
 	let password = $state('');
@@ -45,7 +48,34 @@
 	}
 
 	async function load() {
-		users = await pb.collection('users').getFullList<User>({ sort: 'name' });
+		const [u, p] = await Promise.all([
+			pb.collection('users').getFullList<User>({ sort: 'name' }),
+			pb.collection('player_phones').getFullList<{ id: string; player: string; phone: string }>()
+		]);
+		users = u;
+		phones = Object.fromEntries(p.map((r) => [r.player, { id: r.id, phone: r.phone }]));
+	}
+
+	function normPhone(v: string) {
+		let d = v.replace(/\D/g, '');
+		if (d.length === 12 && d.startsWith('0045')) d = d.slice(4);
+		if (d.length === 10 && d.startsWith('45')) d = d.slice(2);
+		return d;
+	}
+
+	function fmtPhone(p: string) {
+		return p.replace(/(\d{2})(?=\d)/g, '$1 ');
+	}
+
+	async function savePhone(playerId: string, value: string) {
+		const existing = phones[playerId];
+		if (!value) {
+			if (existing) await pb.collection('player_phones').delete(existing.id);
+		} else if (!existing) {
+			await pb.collection('player_phones').create({ player: playerId, phone: value });
+		} else if (existing.phone !== value) {
+			await pb.collection('player_phones').update(existing.id, { phone: value });
+		}
 	}
 
 	$effect(() => {
@@ -56,7 +86,7 @@
 
 	function reset() {
 		editing = null;
-		name = email = password = '';
+		name = email = password = phone = '';
 		number = null;
 		role = 'player';
 		active = true;
@@ -67,6 +97,7 @@
 		name = u.name;
 		email = u.email;
 		number = u.number || null;
+		phone = phones[u.id]?.phone ?? '';
 		role = u.role || 'player';
 		active = u.active;
 		password = '';
@@ -77,6 +108,17 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		msg = null;
+		const phoneValue = normPhone(phone);
+		if (phoneValue && phoneValue.length !== 8) {
+			msg = { ok: false, text: 'Mobilnummeret skal være 8 cifre.' };
+			return;
+		}
+		const owner = Object.entries(phones).find(([pid, p]) => p.phone === phoneValue && pid !== editing?.id);
+		if (phoneValue && owner) {
+			const other = users.find((u) => u.id === owner[0]);
+			msg = { ok: false, text: `Nummeret tilhører allerede ${other?.name ?? 'en anden spiller'}.` };
+			return;
+		}
 		busy = true;
 		const data: Record<string, unknown> = {
 			name: name.trim(),
@@ -92,6 +134,7 @@
 		try {
 			if (editing) {
 				await pb.collection('users').update(editing.id, data);
+				await savePhone(editing.id, phoneValue);
 				msg = { ok: true, text: `${name} er opdateret.` };
 				if (editing.id === auth.user?.id) await auth.refresh();
 			} else {
@@ -104,6 +147,7 @@
 					data.passwordConfirm = pw;
 				}
 				const created = await pb.collection('users').create({ ...data, emailVisibility: false, verified: true });
+				if (phoneValue) await savePhone(created.id, phoneValue);
 				if (willMail) {
 					const r = await invite({ id: created.id, name: created.name });
 					msg = r.ok ? { ok: true, text: `${name} er oprettet, og der er sendt en velkomstmail.` } : { ok: false, text: `${name} er oprettet, men mailen fejlede: ${r.text}` };
@@ -152,6 +196,10 @@
 		<form class="stack" onsubmit={submit}>
 			<label>Navn <input bind:value={name} required /></label>
 			<label>E-mail (bruges til login) <input type="email" bind:value={email} required /></label>
+			<label>
+				Mobilnummer (bruges til at matche MobilePay-indbetalinger)
+				<input type="tel" inputmode="tel" autocomplete="off" placeholder="12 34 56 78" bind:value={phone} />
+			</label>
 			<div class="row two">
 				<label>Trøjenummer <input type="number" min="0" max="99" bind:value={number} /></label>
 				<label>
@@ -202,7 +250,7 @@
 							<strong>{u.name}</strong>
 							{#if u.role === 'admin'}<span class="badge admin">Admin</span>{/if}
 							{#if !u.active}<span class="badge">Inaktiv</span>{/if}
-							<div class="small muted">{u.email}</div>
+							<div class="small muted">{u.email}{#if phones[u.id]} · {fmtPhone(phones[u.id].phone)}{/if}</div>
 						</td>
 						<td class="right actions">
 							{#if mailEnabled}
