@@ -240,6 +240,20 @@ function mailEnabled(app) {
 
 // ---------------------------------------------------------------- værktøjer
 
+// UTC-tidsstempel fra PocketBase -> dansk tid ("2026-12-05 14:35:13")
+function dkTime(utc) {
+  const d = new Date(String(utc).replace(" ", "T").replace(/Z?$/, "Z"))
+  if (isNaN(d.getTime())) return String(utc)
+  const y = d.getUTCFullYear()
+  const lastSun = (m) => {
+    const t = new Date(Date.UTC(y, m + 1, 0, 1))
+    t.setUTCDate(t.getUTCDate() - t.getUTCDay())
+    return t.getTime()
+  }
+  const summer = d.getTime() >= lastSun(2) && d.getTime() < lastSun(9)
+  return new Date(d.getTime() + (summer ? 2 : 1) * 3600000).toISOString().replace("T", " ").slice(0, 19)
+}
+
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
 
@@ -286,6 +300,109 @@ const TOOLS = [
           data: r.data,
         })),
       }
+    },
+  },
+  {
+    name: "list_activity",
+    title: "Aktivitetslog",
+    description:
+      "Hvem har gjort hvad: alle oprettelser, rettelser og sletninger fra appen og dashboardet " +
+      "(bøder, indbetalinger, forslag, reaktioner, kommentarer, profiler, takster m.m.), logins, " +
+      "admin-handlinger (invitationer, sæsonafslutning, sæsonbidrag) og skrivende MCP-kald. Nyeste først. " +
+      "Med user og include_requests=true kommer også spillerens API-kald fra request-loggen " +
+      "(hvilke sider/data der er hentet, også sessionsfornyelser). Tider er dansk tid (tid) og UTC (created).",
+    annotations: READ,
+    inputSchema: {
+      type: "object",
+      properties: {
+        user: { type: "string", description: "Kun handlinger udført af denne spiller/admin (id, navn, trøjenummer eller mobilnummer)." },
+        since_minutes: { type: "integer", minimum: 1, description: "Kun de seneste N minutter. Standard: 10080 (en uge)." },
+        source: { type: "string", enum: ["app", "dashboard", "mcp", "system"], description: "Kun fra denne kilde." },
+        action: { type: "string", description: "Fx create, update, delete, login, invite, season_close, monthly_fees eller et MCP-værktøj (give_fine)." },
+        collection: { type: "string", description: "Fx fines, payments, expenses, fine_suggestions, fine_comments, fine_reactions, users." },
+        search: { type: "string", description: "Tekst i beskrivelsen (fx et navn eller en bødekode)." },
+        include_details: { type: "boolean", description: "Tag felter/ændringer med for hver linje. Standard: true." },
+        include_requests: { type: "boolean", description: "Kræver user: medtag spillerens API-kald fra request-loggen." },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "Maks. antal linjer. Standard: 100." },
+      },
+    },
+    run(app, a) {
+      const minutes = intArg(a.since_minutes, "since_minutes", { min: 1, max: 60 * 24 * 730, def: 60 * 24 * 7 })
+      const limit = intArg(a.limit, "limit", { min: 1, max: 500, def: 100 })
+      const since = new Date(Date.now() - minutes * 60000).toISOString().replace("T", " ")
+      const user = str(a.user) ? findUser(app, a.user) : null
+      const details = a.include_details !== false
+
+      const parts = ["created >= {:since}"]
+      const params = { since }
+      if (user) {
+        parts.push("actor = {:actor}")
+        params.actor = user.id
+      }
+      for (const k of ["source", "action", "collection"]) {
+        if (str(a[k])) {
+          parts.push(`${k} = {:${k}}`)
+          params[k] = str(a[k])
+        }
+      }
+      if (str(a.search)) {
+        parts.push("(summary ~ {:search} || actor_name ~ {:search})")
+        params.search = str(a.search)
+      }
+      const rows = app.findRecordsByFilter("activity_log", parts.join(" && "), "-created", limit, 0, params)
+      const out = {
+        user: user ? { id: user.id, name: user.getString("name") } : undefined,
+        count: rows.length,
+        activity: rows.map((r) => {
+          const o = {
+            tid: dkTime(r.getString("created")),
+            created: r.getString("created"),
+            who: r.getString("actor_name") || (r.getString("source") === "mcp" ? "MCP_TOKEN" : ""),
+            source: r.getString("source"),
+            action: r.getString("action"),
+            summary: r.getString("summary"),
+          }
+          if (r.getString("collection")) o.collection = r.getString("collection")
+          if (r.getString("record_id")) o.record_id = r.getString("record_id")
+          if (details) {
+            let v = null
+            try {
+              v = JSON.parse(r.getString("details") || "null")
+            } catch (_) {}
+            if (v !== null && !(typeof v === "object" && !Object.keys(v).length)) o.details = v
+          }
+          return o
+        }),
+      }
+
+      if (a.include_requests) {
+        if (!user) fail("include_requests kræver user.")
+        const reqs = arrayOf(new DynamicModel({ created: "", data: "" }))
+        app
+          .logQuery()
+          .andWhere($dbx.exp("created >= {:since}", { since }))
+          .andWhere($dbx.exp("json_extract(data, '$.authId') = {:id}", { id: user.id }))
+          .orderBy("created DESC")
+          .limit(limit)
+          .all(reqs)
+        out.requests = reqs.map((r) => {
+          let d = {}
+          try {
+            d = JSON.parse(r.data || "{}")
+          } catch (_) {}
+          return {
+            tid: dkTime(r.created),
+            method: d.method,
+            url: d.url,
+            status: d.status,
+            userAgent: d.userAgent,
+            ip: d.userIP || d.remoteIP,
+          }
+        })
+        out.requests_note =
+          "Request-loggen har kun bruger-id fra det tidspunkt, hvor aktivitetsloggen blev slået til, og gemmes i 90 dage."
+      }
+      return out
     },
   },
   {
@@ -1093,6 +1210,18 @@ function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id: id === undefined ? null : id, error: { code, message } }
 }
 
+// Kort uddrag af argumenterne til aktivitetsloggens beskrivelse
+function mcpSummary(args) {
+  const bits = []
+  for (const k of ["user", "player", "name", "fine_type", "amount", "description"]) {
+    if (args[k] !== undefined && args[k] !== null && typeof args[k] !== "object") bits.push(`${k}=${String(args[k]).slice(0, 60)}`)
+  }
+  if (args.player_ids) bits.push(`spillere=${[].concat(args.player_ids).join(", ").slice(0, 120)}`)
+  if (Array.isArray(args.transactions)) bits.push(`${args.transactions.length} transaktioner`)
+  if (args.dry_run) bits.push("dry_run")
+  return bits.length ? ` (${bits.join(", ")})` : ""
+}
+
 function callTool(ctx, params) {
   const app = ctx.app
   const name = str(params && params.name)
@@ -1103,7 +1232,17 @@ function callTool(ctx, params) {
 
   try {
     const result = tool.run(app, args, ctx)
-    if (write) app.logger().info("MCP: " + name, "tool", name, "by", actor(ctx), "args", JSON.stringify(args))
+    if (write) {
+      app.logger().info("MCP: " + name, "tool", name, "by", actor(ctx), "args", JSON.stringify(args))
+      require(`${__hooks}/lib/activity.js`).log(app, {
+        actor: ctx.user ? ctx.user.id : "",
+        actorName: ctx.user ? ctx.user.getString("name") : "MCP_TOKEN",
+        source: "mcp",
+        action: name,
+        summary: `MCP: ${tool.title}` + mcpSummary(args),
+        details: { args, result },
+      })
+    }
     return {
       result: {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
