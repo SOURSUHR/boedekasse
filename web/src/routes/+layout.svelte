@@ -11,6 +11,7 @@
 	import { pb } from '$lib/pb';
 	import { isIOS, isStandalone } from '$lib/push';
 	import { safeNext } from '$lib/format';
+	import { seasons } from '$lib/seasons.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -23,7 +24,8 @@
 	);
 
 	onMount(() => {
-		auth.refresh().then(() => {
+		auth.refresh().then(async () => {
+			if (auth.user) await seasons.load();
 			ready = true;
 			reportAppSeen();
 		});
@@ -58,6 +60,11 @@
 			.catch(() => {});
 	}
 
+	// Efter login: hent sæsonerne, før siderne vises
+	$effect(() => {
+		if (ready && auth.user && !seasons.loaded) seasons.load();
+	});
+
 	const publicRoutes = ['/login', '/link'];
 	const isPublic = (p: string) => publicRoutes.includes(p) || p.startsWith('/adgangskode/');
 
@@ -90,7 +97,8 @@
 		['/kasse', 'Kassen'],
 		['/profil', 'Min profil'],
 		['/statistik', 'Statistik'],
-		['/wrapped', 'Sæson-Wrapped']
+		['/wrapped', 'Sæson-Wrapped'],
+		['/saesoner', 'Hall of Fame']
 	];
 	const title = $derived(titles.find(([p]) => page.url.pathname.startsWith(p))?.[1] ?? 'Bødekassen');
 
@@ -111,6 +119,10 @@
 	</div>
 {:else if !auth.user || page.url.pathname.startsWith('/adgangskode/')}
 	{@render children()}
+{:else if !seasons.loaded}
+	<div class="splash">
+		<img src="/icon-192.png" alt="" width="72" height="72" />
+	</div>
 {:else}
 	<header>
 		<div class="bar">

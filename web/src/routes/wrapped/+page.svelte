@@ -1,16 +1,23 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { auth } from '$lib/auth.svelte';
-	import { formatKr, formatDate, seasonLabel, errorMessage } from '$lib/format';
+	import { formatKr, formatDate, errorMessage } from '$lib/format';
 	import { computeBadges, loadStatData, playerStats, teamStats, type StatData } from '$lib/stats';
+	import { seasons, seasonRange } from '$lib/seasons.svelte';
 
 	let data = $state<StatData | null>(null);
 	let error = $state('');
 	let step = $state(0);
 	let shareMsg = $state('');
 
+	const season = $derived(seasons.byId(page.url.searchParams.get('saeson')));
+	const seasonLabel = () => season?.name ?? '';
 	$effect(() => {
-		loadStatData()
+		const s = season;
+		data = null;
+		step = 0;
+		const r = s ? seasonRange(s) : { from: undefined, to: null };
+		loadStatData(r.from, r.to)
 			.then((d) => (data = d))
 			.catch((e) => (error = errorMessage(e)));
 	});
@@ -30,7 +37,7 @@
 				bg: 'navy',
 				kicker: `Sæson ${seasonLabel()}`,
 				big: `${first}s Bødekasse Wrapped`,
-				text: 'Tryk for at se, hvordan din sæson er gået indtil nu. 🍺'
+				text: data?.past ? 'Tryk for at mindes, hvordan sæsonen gik. 🍺' : 'Tryk for at se, hvordan din sæson er gået indtil nu. 🍺'
 			}
 		];
 		if (me.count === 0) {
@@ -89,7 +96,11 @@
 			bg: 'navy',
 			kicker: 'Det var det',
 			big: 'Skål! 🍻',
-			text: me.balance > 0 ? `PS: Du skylder stadig ${formatKr(me.balance)}. Bødekassen glemmer intet.` : 'Og du skylder ikke en krone. Respekt.'
+			text: data?.past
+				? 'Tak for en god sæson – og for bidraget til kassen.'
+				: me.balance > 0
+					? `PS: Du skylder stadig ${formatKr(me.balance)}. Bødekassen glemmer intet.`
+					: 'Og du skylder ikke en krone. Respekt.'
 		});
 		return s;
 	});
@@ -172,7 +183,10 @@
 		<button class="btn small" onclick={share}>Del</button>
 	</div>
 	{#if shareMsg}<div class="alert success small">{shareMsg}</div>{/if}
-	<p class="small muted center"><a href="/statistik{playerId !== auth.user?.id ? `?spiller=${playerId}` : ''}">Se al statistikken →</a></p>
+	<p class="small muted center">
+		<a href="/statistik?{new URLSearchParams({ spiller: playerId, ...(season ? { saeson: season.id } : {}) })}">Se al statistikken →</a>
+		· <a href="/saesoner">🏅 Hall of Fame</a>
+	</p>
 {/if}
 
 <style>

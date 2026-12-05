@@ -24,13 +24,16 @@ export interface StatData {
 	balances: Balance[];
 	from: Date;
 	to: Date;
+	past: boolean; // afsluttet sæson: ingen titler for nuværende gæld/indbetalinger
 }
 
 const parse = (s: string) => new Date(s.replace(' ', 'T'));
 
-/** Henter alt til statistik for sæsonen (eller fra en given dato) */
-export async function loadStatData(from = seasonStart()): Promise<StatData> {
-	const filter = pb.filter('date >= {:from}', { from: toPbDate(from) });
+/** Henter alt til statistik for den aktuelle sæson – eller en periode (to = null: til nu) */
+export async function loadStatData(from = seasonStart(), to: Date | null = null): Promise<StatData> {
+	const filter = to
+		? pb.filter('date >= {:from} && date < {:to}', { from: toPbDate(from), to: toPbDate(to) })
+		: pb.filter('date >= {:from}', { from: toPbDate(from) });
 	const [fines, payments, balances] = await Promise.all([
 		pb.collection('fines').getFullList<Fine>({
 			filter,
@@ -57,7 +60,8 @@ export async function loadStatData(from = seasonStart()): Promise<StatData> {
 		payments: payments.map((p) => ({ player: p.player, amount: p.amount, date: parse(p.date) })),
 		balances,
 		from,
-		to: new Date()
+		to: to ?? new Date(),
+		past: !!to
 	};
 }
 
@@ -88,8 +92,8 @@ function sumBy(fines: StatFine[], pick: (f: StatFine) => number, where: (f: Stat
 }
 
 /** Badges pr. spiller (kun aktive spillere). Sæsonbidraget tæller ikke med. */
-export function computeBadges(data: StatData, now = new Date()): Map<string, Badge[]> {
-	const active = new Set(data.balances.filter((b) => b.active).map((b) => b.id));
+export function computeBadges(data: StatData, now = data.to): Map<string, Badge[]> {
+	const active = participants(data);
 	const fun = data.fines.filter((f) => !f.auto && active.has(f.player));
 	const out = new Map<string, Badge[]>([...active].map((id) => [id, []]));
 	const give = (ids: string[], b: Badge) => ids.forEach((id) => out.get(id)?.push(b));
@@ -103,12 +107,13 @@ export function computeBadges(data: StatData, now = new Date()): Map<string, Bad
 		title: 'Bødekongen',
 		desc: 'Flest point i sæsonen'
 	});
-	give(leaders(sumBy(fun, (f) => f.points, (f) => f.date >= monthStart)), {
-		id: 'month-king',
-		emoji: '👑',
-		title: 'Månedens bødekonge',
-		desc: 'Flest point denne måned'
-	});
+	if (!data.past)
+		give(leaders(sumBy(fun, (f) => f.points, (f) => f.date >= monthStart)), {
+			id: 'month-king',
+			emoji: '👑',
+			title: 'Månedens bødekonge',
+			desc: 'Flest point denne måned'
+		});
 	give(leaders(sumBy(fun, (f) => f.quantity, (f) => has(f, 'for sent')), 2), {
 		id: 'late',
 		emoji: '⏰',
@@ -143,6 +148,8 @@ export function computeBadges(data: StatData, now = new Date()): Map<string, Bad
 	const hattrick = new Set([...perDay].filter(([, n]) => n >= 3).map(([k]) => k.split('|')[0]));
 	give([...hattrick], { id: 'hattrick', emoji: '🎩', title: 'Hattrick', desc: '3 bøder eller flere på én dag' });
 
+	if (data.past) return out;
+
 	// Englen: ingen bøder de sidste 30 dage (men har været med i sæsonen)
 	const seen = new Set(data.fines.map((f) => f.player));
 	const recent = new Set(fun.filter((f) => f.date >= thirty).map((f) => f.player));
@@ -165,9 +172,24 @@ export function computeBadges(data: StatData, now = new Date()): Map<string, Bad
 	return out;
 }
 
+/** Spillere der tæller med: aktive spillere – i en afsluttet sæson dem, der fik bøder */
+function participants(data: StatData) {
+	if (data.past) return new Set(data.fines.filter((f) => !f.auto).map((f) => f.player));
+	return new Set(data.balances.filter((b) => b.active).map((b) => b.id));
+}
+
 // ------------------------------------------------------------- spillerstatistik
 
-export const SEASON_MONTHS = ['aug', 'sep', 'okt', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul'];
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+/** Måneder i perioden (højst 24): indeks og kort navn */
+export function periodMonths(data: StatData) {
+	const y0 = data.from.getFullYear();
+	const m0 = data.from.getMonth();
+	const n = Math.min(24, Math.max(1, (data.to.getFullYear() - y0) * 12 + data.to.getMonth() - m0 + (data.past ? 0 : 1)));
+	return Array.from({ length: n }, (_, i) => SHORT_MONTHS[(m0 + i) % 12]);
+}
+
 const MONTH_NAMES = ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'];
 
 export interface PlayerStats {
@@ -196,7 +218,7 @@ export function playerStats(data: StatData, id: string): PlayerStats | null {
 	if (!b) return null;
 	const mine = data.fines.filter((f) => f.player === id);
 	const fun = mine.filter((f) => !f.auto);
-	const activeIds = data.balances.filter((x) => x.active).map((x) => x.id);
+	const activeIds = [...participants(data)];
 
 	const pts = sumBy(data.fines.filter((f) => !f.auto), (f) => f.points);
 	const ranked = [...new Set([...activeIds, id])].map((p) => ({ id: p, pts: pts.get(p) ?? 0 })).sort((a, c) => c.pts - a.pts);
@@ -215,14 +237,15 @@ export function playerStats(data: StatData, id: string): PlayerStats | null {
 	const favorite = [...byType.values()].sort((a, c) => c.n - a.n)[0] ?? null;
 	const biggest = [...fun].sort((a, c) => c.amount - a.amount)[0] ?? null;
 
-	const months = Array(12).fill(0);
-	const start = data.from;
+	const months: number[] = Array(periodMonths(data).length).fill(0);
+	const y0 = data.from.getFullYear();
+	const m0 = data.from.getMonth();
 	for (const f of fun) {
-		const idx = (f.date.getFullYear() - start.getUTCFullYear()) * 12 + f.date.getMonth() - 7;
-		if (idx >= 0 && idx < 12) months[idx] += f.amount;
+		const idx = (f.date.getFullYear() - y0) * 12 + f.date.getMonth() - m0;
+		if (idx >= 0 && idx < months.length) months[idx] += f.amount;
 	}
 	const wm = months.indexOf(Math.max(...months));
-	const worstMonth = months[wm] > 0 ? { label: MONTH_NAMES[(wm + 7) % 12], amount: months[wm] } : null;
+	const worstMonth = months[wm] > 0 ? { label: MONTH_NAMES[(m0 + wm) % 12], amount: months[wm] } : null;
 
 	const cats = new Map<string, number>();
 	for (const f of fun) cats.set(f.category, (cats.get(f.category) ?? 0) + f.amount);
@@ -254,7 +277,7 @@ export function playerStats(data: StatData, id: string): PlayerStats | null {
 		worstMonth,
 		months,
 		categories: [...cats].map(([name, amount]) => ({ name, amount })).sort((a, c) => c.amount - a.amount),
-		daysSinceLast: last ? Math.floor((data.to.getTime() - last.getTime()) / 86400_000) : null,
+		daysSinceLast: last && !data.past ? Math.floor((data.to.getTime() - last.getTime()) / 86400_000) : null,
 		busiestDay: busiest && busiest.n > 1 ? busiest : null
 	};
 }
@@ -289,5 +312,18 @@ export function teamStats(data: StatData) {
 		topTypes: [...byType.values()].sort((a, b) => b.n - a.n).slice(0, 3),
 		top,
 		wildestDay: [...perDay.values()].sort((a, b) => b.amount - a.amount)[0] ?? null
+	};
+}
+
+/** Udsnit af data for en delperiode (fx én sæson ud af alle bøder) */
+export function sliceData(d: StatData, from: Date, to: Date | null): StatData {
+	const inside = (x: Date) => x >= from && (!to || x < to);
+	return {
+		fines: d.fines.filter((f) => inside(f.date)),
+		payments: d.payments.filter((p) => inside(p.date)),
+		balances: d.balances,
+		from,
+		to: to ?? d.to,
+		past: !!to
 	};
 }
