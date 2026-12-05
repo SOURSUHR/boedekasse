@@ -180,7 +180,8 @@ Tokenet giver fuld administratoradgang, så behandl det som en adgangskode. Skif
 | `list_fines` | Bøder, filtreret på spiller og periode |
 | `give_fine` | Giv bøde til én eller flere spillere (beløb/point beregnes fra taksten) |
 | `register_payment` | Registrér indbetaling |
-| `import_mobilepay` | Registrér indbetalinger fra et MobilePay Box-udtræk (se nedenfor) |
+| `import_mobilepay` | Registrér indbetalinger og udgifter fra et MobilePay Box-udtræk (se nedenfor) |
+| `list_expenses` / `add_expense` / `delete_expense` | Kassens udgifter og kassebeholdning |
 
 Spillere kan angives med id, fulde navn, trøjenummer (`#7`) eller mobilnummer – fx *"Giv #7 og Peter Madsen en Ø05"*.
 
@@ -192,7 +193,7 @@ Giv Claude udtrækket (fil eller skærmbillede) og bed om at registrere indbetal
 2. betalerens navn (= spillerens fulde navn),
 3. spillerens fulde navn i beskeden (fx *"for Ole Jensen"*).
 
-Betalinger der ikke kan matches, vises som *ukendt betaler*, så Claude kan spørge, hvem de er fra. Samme transaktion registreres aldrig to gange, og en betaling der ligner en allerede manuelt registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre man beder om det. Udbetalinger og negative beløb ignoreres.
+Betalinger der ikke kan matches, vises som *ukendt betaler*, så Claude kan spørge, hvem de er fra. Samme transaktion registreres aldrig to gange, og en betaling der ligner en allerede manuelt registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre man beder om det. Udbetalinger og gebyrer (negative beløb) registreres **1:1 som udgifter** i kassen – én udgift pr. transaktion, aldrig lagt sammen. Teksten fra udtrækket bliver udgiftens beskrivelse, modtageren gemmes som *betalt til*, og kategorien gættes (*Gebyr*, *Øl og mad*, ellers *Andet*) men kan angives. Også udgifter importeres kun én gang, og en udgift der ligner en allerede manuelt registreret udgift (samme beløb og dag) springes over, medmindre man beder om det.
 
 Der kan ikke slettes noget via MCP; spillere deaktiveres i stedet. Alle ændringer logges som `MCP: <værktøj>` med hvem der gjorde det, og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
 
