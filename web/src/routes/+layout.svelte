@@ -7,6 +7,7 @@
 	import Icon from '$lib/Icon.svelte';
 	import InstallPrompt from '$lib/InstallPrompt.svelte';
 	import PushPrompt from '$lib/PushPrompt.svelte';
+	import NumberPrompt from '$lib/NumberPrompt.svelte';
 	import { pb } from '$lib/pb';
 	import { isIOS, isStandalone } from '$lib/push';
 	import { safeNext } from '$lib/format';
@@ -15,6 +16,11 @@
 	let ready = $state(false);
 	// Når appen har ligget i baggrunden, gen-monteres siden så data hentes på ny
 	let refreshKey = $state(0);
+	// Spørg om trøjenummer, hvis spilleren ikke har et (før notifikations-popuppen)
+	let numberDone = $state(false);
+	const askNumber = $derived(
+		ready && !numberDone && !!auth.user && !auth.user.number && typeof localStorage !== 'undefined' && !localStorage.getItem(`bk-number-skip-${auth.user.id}`)
+	);
 
 	onMount(() => {
 		auth.refresh().then(() => {
@@ -122,8 +128,12 @@
 	</header>
 
 	<main>
-		<InstallPrompt />
-		<PushPrompt />
+		{#if askNumber}
+			<NumberPrompt ondone={() => (numberDone = true)} />
+		{:else}
+			<InstallPrompt />
+			<PushPrompt />
+		{/if}
 		{#key refreshKey}
 			{@render children()}
 		{/key}

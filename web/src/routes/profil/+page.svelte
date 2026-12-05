@@ -14,6 +14,7 @@
 	}
 
 	let name = $state(auth.user?.name ?? '');
+	let number = $state<number | null>(auth.user?.number || null);
 	let nameMsg = $state<{ ok: boolean; text: string } | null>(null);
 
 	let oldPassword = $state('');
@@ -40,9 +41,9 @@
 		e.preventDefault();
 		nameMsg = null;
 		try {
-			await pb.collection('users').update(auth.user!.id, { name: name.trim() });
+			await pb.collection('users').update(auth.user!.id, { name: name.trim(), number: number || 0 });
 			await auth.refresh();
-			nameMsg = { ok: true, text: 'Navn gemt.' };
+			nameMsg = { ok: true, text: 'Gemt.' };
 		} catch (err) {
 			nameMsg = { ok: false, text: errorMessage(err) };
 		}
@@ -80,8 +81,9 @@
 			</p>
 			<form class="stack" onsubmit={saveName}>
 				<label>Navn <input bind:value={name} required /></label>
+				<label>Trøjenummer <input type="number" inputmode="numeric" min="0" max="99" bind:value={number} /></label>
 				{#if nameMsg}<div class="alert {nameMsg.ok ? 'success' : 'error'}">{nameMsg.text}</div>{/if}
-				<button class="btn">Gem navn</button>
+				<button class="btn">Gem</button>
 			</form>
 		</section>
 
