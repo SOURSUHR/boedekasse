@@ -17,8 +17,11 @@ services:
       PB_TRUSTED_PROXY_HEADERS: ${PB_TRUSTED_PROXY_HEADERS:-X-Forwarded-For}
       # E-mail (velkomstmails og "glemt adgangskode") – se README
       APP_URL: ${APP_URL:-https://xn--bdekasse-54a.com}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}   # Resend HTTP-API (anbefalet) – ellers SMTP nedenfor
+      RESEND_TEMPLATE_INVITE: ${RESEND_TEMPLATE_INVITE:-}
+      RESEND_TEMPLATE_RESET: ${RESEND_TEMPLATE_RESET:-}
       SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_TLS: ${SMTP_TLS:-}

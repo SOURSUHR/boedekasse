@@ -51,22 +51,43 @@ Betalingsknappen bruger linket fra MobilePay Box'ens QR-kode (`https://qr.mobile
 
 Appen sender to slags mails: **velkomstmail** når administratoren opretter en spiller (med et link, hvor spilleren selv vælger adgangskode), og **"Glemt adgangskode?"** fra login-siden. Linkene peger på `/adgangskode/<token>` og udløber efter 3 døgn (kan ændres i PocketBase-dashboardet under *users → Options → Tokens*); administratoren kan altid sende en ny velkomstmail med ✉️-knappen.
 
-Mailserveren sættes med miljøvariabler (anvendes ved hver opstart):
+### Resend-API (anbefalet)
+
+Sæt `RESEND_API_KEY`, så sendes alle mails over Resends HTTP-API (port 443) i stedet for SMTP. Det virker også på servere, hvor udgående SMTP-porte er blokeret. Mailene bruger skabeloner, der ligger i Resend, så tekst og design rettes i Resend-dashboardet under *Templates* uden ny deploy:
+
+| Mail | Skabelon (alias) | Variabler |
+|---|---|---|
+| Velkomstmail | `bk-velkomst` | `NAVN`, `INTRO`, `LINK`, `LOGIN_EMAIL` |
+| Glemt adgangskode | `bk-nulstil-adgangskode` | `NAVN`, `LINK` |
+
+Skabelonerne skal være **publiceret** i Resend. Variablerne bruges med `{{{NAVN}}}` osv. og escapes af appen, før de sendes. Afsender er `MAIL_SENDER_ADDRESS`/`MAIL_SENDER_NAME`, hvis de er sat, ellers skabelonens egen afsender.
 
 | Variabel | Eksempel | Beskrivelse |
 |---|---|---|
-| `SMTP_HOST` | `smtp.resend.com` | SMTP-server. Uden den sendes der ingen mails |
-| `SMTP_PORT` | `587` | 465 (TLS) eller 587 (STARTTLS). Resend tilbyder også 2465 (TLS) og 2587 (STARTTLS) |
-| `SMTP_USERNAME` | `resend` | Brugernavn |
-| `SMTP_PASSWORD` | `re_…` | Adgangskode / API-nøgle |
-| `SMTP_TLS` | `true` | Valgfri – standard er `true` på port 465 |
+| `RESEND_API_KEY` | `re_…` | API-nøgle med *Sending access* |
+| `RESEND_TEMPLATE_INVITE` | `bk-velkomst` | Valgfri – anden skabelon til velkomstmailen |
+| `RESEND_TEMPLATE_RESET` | `bk-nulstil-adgangskode` | Valgfri – anden skabelon til "glemt adgangskode" |
 | `MAIL_SENDER_ADDRESS` | `boeder@xn--bdekasse-54a.com` | Afsenderadresse (domænet skal være verificeret hos udbyderen) |
 | `MAIL_SENDER_NAME` | `Bødekassen` | Afsendernavn |
 | `APP_URL` | `https://xn--bdekasse-54a.com` | Appens adresse, bruges i linkene |
 
-Mange hostingudbydere (fx Hetzner) blokerer udgående port 25 og 465. Får du `dial tcp …:465: connect: connection timed out` i loggen, så skift `SMTP_PORT` til `587` (eller `2587`) og redeploy.
+Hver afsendt eller fejlet mail logges (`Resend: mail sendt` / `Resend: mail kunne ikke sendes`) og kan ses i PocketBase-loggen eller med MCP-værktøjet `read_logs`.
 
-Alle SMTP-udbydere virker (Resend, Brevo, Postmark, Gmail med app-adgangskode m.fl.). Uden SMTP opretter administratoren spillerne med en startadgangskode som før.
+### SMTP (alternativ)
+
+Uden `RESEND_API_KEY` bruges SMTP (alle udbydere virker: Resend, Brevo, Postmark, Gmail med app-adgangskode m.fl.) med appens indbyggede HTML:
+
+| Variabel | Eksempel | Beskrivelse |
+|---|---|---|
+| `SMTP_HOST` | `smtp.resend.com` | SMTP-server |
+| `SMTP_PORT` | `587` | 465 (TLS) eller 587 (STARTTLS). Resend tilbyder også 2465 (TLS) og 2587 (STARTTLS) |
+| `SMTP_USERNAME` | `resend` | Brugernavn |
+| `SMTP_PASSWORD` | `re_…` | Adgangskode / API-nøgle |
+| `SMTP_TLS` | `true` | Valgfri – standard er `true` på port 465 |
+
+Mange hostingudbydere (fx Hetzner) blokerer udgående port 25 og 465. Får du `dial tcp …:465: connect: connection timed out` i loggen, så brug Resend-API'et eller skift `SMTP_PORT` til `587` (eller `2587`).
+
+Uden hverken Resend-API eller SMTP opretter administratoren spillerne med en startadgangskode som før.
 
 ## MCP-server (Claude)
 

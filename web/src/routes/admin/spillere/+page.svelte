@@ -176,7 +176,7 @@
 					Send velkomstmail med link til at vælge adgangskode
 				</label>
 				{#if mailEnabled === false}
-					<p class="small muted nomail">Der er ikke sat en mailserver op endnu (SMTP), så der kan ikke sendes mails.</p>
+					<p class="small muted nomail">Der er ikke sat mail op endnu (Resend-API eller SMTP), så der kan ikke sendes mails.</p>
 				{/if}
 			{/if}
 			{#if msg}<div class="alert {msg.ok ? 'success' : 'error'}">{msg.text}</div>{/if}

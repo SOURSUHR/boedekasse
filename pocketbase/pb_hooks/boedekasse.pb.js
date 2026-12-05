@@ -113,7 +113,8 @@ routerAdd("POST", "/api/bk/monthly-fees", (e) => {
 }, $apis.requireAuth("users"))
 
 // ---------------------------------------------------------------------------
-// E-mail: SMTP og afsender fra miljøvariabler (sættes ved hver opstart)
+// E-mail: Resend-API eller SMTP og afsender fra miljøvariabler (sættes ved hver opstart)
+//   RESEND_API_KEY (foretrukket – HTTP-API med skabeloner i Resend)
 //   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_TLS
 //   MAIL_SENDER_ADDRESS, MAIL_SENDER_NAME, APP_URL
 // ---------------------------------------------------------------------------
@@ -205,6 +206,12 @@ routerAdd("POST", "/api/bk/invite/{id}", (e) => {
 // Er der sat en mailserver op? (bruges af admin-siden)
 routerAdd("GET", "/api/bk/mail-status", (e) => {
   if (!e.auth || e.auth.getString("role") !== "admin") throw new ForbiddenError()
-  const s = e.app.settings()
-  return e.json(200, { enabled: s.smtp.enabled, sender: s.meta.senderAddress, appURL: s.meta.appURL })
+  return e.json(200, require(`${__hooks}/lib/mail.js`).mailInfo(e.app))
 }, $apis.requireAuth("users"))
+
+// "Glemt adgangskode?": send via Resend-skabelonen i stedet for SMTP, når RESEND_API_KEY er sat
+onMailerRecordPasswordResetSend((e) => {
+  const mail = require(`${__hooks}/lib/mail.js`)
+  if (!mail.resendKey()) return e.next()
+  mail.sendPasswordReset(e.app, e.record, e.meta["token"])
+}, "users")
