@@ -52,20 +52,64 @@ type PushData = { title?: string; body?: string; url?: string; tag?: string };
 
 sw.addEventListener('push', (event) => {
 	let data: PushData = {};
+	let parseError = '';
 	try {
 		data = event.data?.json() ?? {};
-	} catch {
-		data = { body: event.data?.text() };
+	} catch (err) {
+		parseError = `json: ${String(err)}`;
+		try {
+			data = { body: event.data?.text() };
+		} catch {
+			/* ingen data */
+		}
 	}
 	event.waitUntil(
-		sw.registration.showNotification(data.title || 'Bødekassen', {
-			body: data.body || '',
-			icon: '/icon-192.png',
-			badge: '/icon-192.png',
-			tag: data.tag,
-			data: { url: data.url || '/' },
-			lang: 'da'
-		})
+		(async () => {
+			let shown = false;
+			let error = parseError;
+			try {
+				await sw.registration.showNotification(data.title || 'Bødekassen', {
+					body: data.body || '',
+					icon: '/icon-192.png',
+					badge: '/icon-192.png',
+					tag: data.tag,
+					data: { url: data.url || '/' },
+					lang: 'da'
+				});
+				shown = true;
+			} catch (err) {
+				error = [error, `show: ${String(err)}`].filter(Boolean).join(' | ');
+				// prøv igen helt uden ekstra valgmuligheder
+				try {
+					await sw.registration.showNotification(data.title || 'Bødekassen', { body: data.body || '' });
+					shown = true;
+				} catch (err2) {
+					error += ` | show2: ${String(err2)}`;
+				}
+			}
+			// Kvittering til serveren, så vi kan se i loggen at push er nået frem
+			let visible = -1;
+			try {
+				visible = (await sw.registration.getNotifications()).length;
+			} catch {
+				/* ikke understøttet */
+			}
+			try {
+				await fetch('/api/bk/push/ack', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						tag: data.tag || '',
+						shown,
+						error,
+						permission: typeof Notification !== 'undefined' ? Notification.permission : 'n/a',
+						visible
+					})
+				});
+			} catch {
+				/* offline – ligegyldigt */
+			}
+		})()
 	);
 });
 

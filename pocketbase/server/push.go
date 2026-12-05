@@ -15,6 +15,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -92,6 +93,35 @@ func registerPush(app *pocketbase.PocketBase) {
 		if !p.enabled() {
 			se.App.Logger().Warn("Push-notifikationer er slået fra: VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY mangler")
 		}
+		// Kvittering fra service workeren på telefonen: logger at en push er
+		// modtaget og om notifikationen kunne vises. Kræver ikke login (service
+		// workeren har ikke adgang til login-tokenet) og gemmer kun i loggen.
+		se.Router.POST("/api/bk/push/ack", func(e *core.RequestEvent) error {
+			var body struct {
+				Tag        string `json:"tag"`
+				Shown      bool   `json:"shown"`
+				Error      string `json:"error"`
+				Permission string `json:"permission"`
+				Visible    int    `json:"visible"`
+			}
+			_ = json.NewDecoder(io.LimitReader(e.Request.Body, 2048)).Decode(&body)
+			cut := func(s string, n int) string {
+				if len(s) > n {
+					return s[:n]
+				}
+				return s
+			}
+			e.App.Logger().Info("Push modtaget på enhed",
+				"tag", cut(body.Tag, 60),
+				"shown", body.Shown,
+				"error", cut(body.Error, 300),
+				"permission", cut(body.Permission, 20),
+				"visible", body.Visible,
+				"user_agent", cut(e.Request.UserAgent(), 200),
+			)
+			return e.NoContent(http.StatusNoContent)
+		})
+
 		g := se.Router.Group("/api/bk/push")
 		g.Bind(apis.RequireAuth("users"))
 

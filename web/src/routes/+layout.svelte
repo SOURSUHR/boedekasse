@@ -16,11 +16,17 @@
 	onMount(() => {
 		auth.refresh().then(() => (ready = true));
 
+		// Hent ny service worker med det samme – en app på iPhonens hjemmeskærm
+		// kan ellers køre videre med en gammel version i lang tid
+		const updateSW = () => navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+		updateSW();
+
 		let hiddenAt = 0;
 		const onVisibility = () => {
 			if (document.visibilityState === 'hidden') hiddenAt = Date.now();
 			else if (hiddenAt && Date.now() - hiddenAt > 30_000) {
 				auth.refresh();
+				updateSW();
 				refreshKey++;
 			}
 		};
