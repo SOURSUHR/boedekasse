@@ -21,6 +21,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-465}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_TLS: ${SMTP_TLS:-}
       MAIL_SENDER_ADDRESS: ${MAIL_SENDER_ADDRESS:-}
       MAIL_SENDER_NAME: ${MAIL_SENDER_NAME:-Bødekassen}
       # MCP-server på /mcp (Claude m.fl.) – se README

@@ -56,13 +56,15 @@ Mailserveren sættes med miljøvariabler (anvendes ved hver opstart):
 | Variabel | Eksempel | Beskrivelse |
 |---|---|---|
 | `SMTP_HOST` | `smtp.resend.com` | SMTP-server. Uden den sendes der ingen mails |
-| `SMTP_PORT` | `465` | 465 (TLS) eller 587 (STARTTLS) |
+| `SMTP_PORT` | `587` | 465 (TLS) eller 587 (STARTTLS). Resend tilbyder også 2465 (TLS) og 2587 (STARTTLS) |
 | `SMTP_USERNAME` | `resend` | Brugernavn |
 | `SMTP_PASSWORD` | `re_…` | Adgangskode / API-nøgle |
 | `SMTP_TLS` | `true` | Valgfri – standard er `true` på port 465 |
 | `MAIL_SENDER_ADDRESS` | `boeder@xn--bdekasse-54a.com` | Afsenderadresse (domænet skal være verificeret hos udbyderen) |
 | `MAIL_SENDER_NAME` | `Bødekassen` | Afsendernavn |
 | `APP_URL` | `https://xn--bdekasse-54a.com` | Appens adresse, bruges i linkene |
+
+Mange hostingudbydere (fx Hetzner) blokerer udgående port 25 og 465. Får du `dial tcp …:465: connect: connection timed out` i loggen, så skift `SMTP_PORT` til `587` (eller `2587`) og redeploy.
 
 Alle SMTP-udbydere virker (Resend, Brevo, Postmark, Gmail med app-adgangskode m.fl.). Uden SMTP opretter administratoren spillerne med en startadgangskode som før.
 
