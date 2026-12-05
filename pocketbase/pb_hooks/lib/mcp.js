@@ -311,7 +311,7 @@ const TOOLS = [
   {
     name: "list_users",
     title: "Vis spillere",
-    description: "Viser spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (balance_kr: positiv = skylder, negativ = har penge til gode, se også credit_kr).",
+    description: "Viser spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (balance_kr: positiv = skylder, negativ = indbetalt på forskud (udbetales ikke, bruges til kommende bøder), se også credit_kr).",
     annotations: READ,
     inputSchema: {
       type: "object",

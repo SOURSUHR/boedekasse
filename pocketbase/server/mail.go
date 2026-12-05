@@ -160,7 +160,7 @@ func (m *mailer) mailFine(app core.App, fine *core.Record, label string, monthly
 	if bal, ok := balanceOf(app, user.Id); ok {
 		switch {
 		case bal < 0:
-			saldo = fmt.Sprintf("%d kr. til gode (betalt forud)", -bal)
+			saldo = fmt.Sprintf("%d kr. indbetalt på forskud", -bal)
 		default:
 			saldo = fmt.Sprintf("%d kr.", bal)
 		}

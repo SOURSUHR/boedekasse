@@ -4,10 +4,10 @@ const monthFmt = new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeri
 
 export const formatKr = (n: number) => `${kr.format(n ?? 0)} kr`;
 
-/** Saldo som tekst: positiv = skylder, negativ = til gode (forudbetalt) */
+/** Saldo som tekst: positiv = skylder, negativ = indbetalt på forskud (udbetales ikke) */
 export function formatBalance(balance: number) {
 	if (balance > 0) return `skylder ${formatKr(balance)}`;
-	if (balance < 0) return `${formatKr(-balance)} til gode`;
+	if (balance < 0) return `${formatKr(-balance)} indbetalt på forskud`;
 	return 'intet udestående';
 }
 

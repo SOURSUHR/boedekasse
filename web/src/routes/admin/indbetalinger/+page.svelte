@@ -31,7 +31,7 @@
 	const debtors = $derived(balances.filter((b) => b.balance > 0).sort((a, b) => b.balance - a.balance));
 	const creditors = $derived(balances.filter((b) => b.balance < 0).sort((a, b) => a.balance - b.balance));
 
-	// Hvad sker der med beløbet: dækker gæld og/eller går til forudbetaling
+	// Hvad sker der med beløbet: dækker gæld og/eller er indbetalt på forskud
 	const split = $derived.by(() => {
 		if (!selectedBalance || !amount || amount < 1) return null;
 		const debt = Math.max(0, selectedBalance.balance);
@@ -60,7 +60,7 @@
 				method,
 				note: note.trim()
 			});
-			const extra = split && split.prepaid > 0 ? ` ${formatKr(-split.after)} står nu til gode.` : '';
+			const extra = split && split.prepaid > 0 ? ` ${formatKr(-split.after)} er nu indbetalt på forskud.` : '';
 			msg = { ok: true, text: `${formatKr(amount)} registreret for ${selectedBalance?.name}.${extra}` };
 			player = '';
 			amount = null;
@@ -101,9 +101,9 @@
 				{#if split}
 					<div class="alert {split.prepaid > 0 ? 'info' : 'success'} small">
 						{#if split.prepaid > 0 && split.toDebt > 0}
-							{formatKr(split.toDebt)} dækker gælden, og {formatKr(split.prepaid)} er forudbetaling.
+							{formatKr(split.toDebt)} dækker gælden, og {formatKr(split.prepaid)} er indbetalt på forskud.
 						{:else if split.prepaid > 0}
-							Hele beløbet er forudbetaling.
+							Hele beløbet er indbetalt på forskud.
 						{:else}
 							Beløbet går til gælden.
 						{/if}
@@ -146,8 +146,8 @@
 
 		{#if creditors.length}
 			<section class="card">
-				<h2>Har penge til gode</h2>
-				<p class="small muted">Har betalt forud. Nye bøder trækkes automatisk fra.</p>
+				<h2>Indbetalt på forskud</h2>
+				<p class="small muted">Bruges til kommende bøder og sæsonbidrag – beløbet udbetales ikke.</p>
 				<table>
 					<tbody>
 						{#each creditors as c (c.id)}
