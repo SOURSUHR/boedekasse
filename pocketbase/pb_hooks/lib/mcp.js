@@ -496,7 +496,8 @@ const TOOLS = [
       properties: { dry_run: { type: "boolean", description: "Vis kun hvem der ville få mail. Standard: true." } },
     },
     run(app, a, ctx) {
-      const pending = app.findRecordsByFilter("users", "active = true && invited = ''", "name", 0, 0)
+      // spillere uden rigtig e-mail har en pladsholder på .invalid
+      const pending = app.findRecordsByFilter("users", "active = true && invited = '' && email !~ '%.invalid'", "name", 0, 0)
       const list = pending.map((u) => ({ id: u.id, name: u.getString("name"), email: u.email() }))
       if (a.dry_run !== false) return { dry_run: true, count: list.length, players: list }
       if (!mailEnabled(app)) fail("Der er ikke sat mail op (RESEND_API_KEY eller SMTP).")

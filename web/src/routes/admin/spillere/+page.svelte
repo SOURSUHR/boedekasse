@@ -56,8 +56,10 @@
 		load();
 	}
 
+	// Spillere uden rigtig e-mail oprettes med en pladsholder på .invalid
+	const noEmail = (u: User) => u.email.endsWith('.invalid');
 	// Spillere oprettet uden invitation (de får ingen mails endnu)
-	const pending = $derived(users.filter((u) => u.active && !u.invited));
+	const pending = $derived(users.filter((u) => u.active && !u.invited && !noEmail(u)));
 
 	async function inviteAll() {
 		const list = [...pending];
@@ -293,14 +295,15 @@
 							<strong>{u.name}</strong>
 							{#if u.role === 'admin'}<span class="badge admin">Admin</span>{/if}
 							{#if !u.active}<span class="badge">Inaktiv</span>{/if}
-							{#if !u.invited}<span class="badge" title="Får ingen mails, før spilleren er inviteret">Ikke inviteret</span>{/if}
+							{#if noEmail(u)}<span class="badge" title="Ret e-mailen under Rediger, så spilleren kan inviteres">Mangler e-mail</span>
+							{:else if !u.invited}<span class="badge" title="Får ingen mails, før spilleren er inviteret">Ikke inviteret</span>{/if}
 							{#if u.app_platform}
 								<span class="badge app" title="Har åbnet den installerede app">📱 {appLabels[u.app_platform] ?? u.app_platform}</span>
 							{/if}
-							<div class="small muted">{u.email}{#if phones[u.id]} · {fmtPhone(phones[u.id].phone)}{/if}</div>
+							<div class="small muted">{noEmail(u) ? 'Ingen e-mail' : u.email}{#if phones[u.id]} · {fmtPhone(phones[u.id].phone)}{/if}</div>
 						</td>
 						<td class="right actions">
-							{#if mailEnabled}
+							{#if mailEnabled && !noEmail(u)}
 								<button class="btn secondary small" title={u.invited ? 'Send velkomstmail igen' : 'Send velkomstmail'} disabled={inviting === u.id} onclick={() => resendInvite(u)}>✉️</button>
 							{/if}
 							<button class="btn secondary small" onclick={() => edit(u)}>Rediger</button>

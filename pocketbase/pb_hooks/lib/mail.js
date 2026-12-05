@@ -87,6 +87,9 @@ function sendTemplate(app, template, to, toName, variables) {
 // Velkomstmail med link til at vælge adgangskode (gyldigt i den tid PocketBase' reset-token gælder)
 function sendInvite(app, user, invitedBy) {
   assertMailReady(app)
+  if (user.email().endsWith(".invalid")) {
+    throw new BadRequestError(`${user.getString("name")} har ingen rigtig e-mail endnu. Ret e-mailen først.`)
+  }
   const token = user.newPasswordResetToken()
   const link = `${appUrl(app)}/adgangskode/${token}`
   if (resendKey()) {
