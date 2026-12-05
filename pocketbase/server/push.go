@@ -31,10 +31,12 @@ import (
 
 // Typer af notifikationer – nøglerne i users.push_prefs
 const (
-	prefFines     = "fines"
-	prefPayments  = "payments"
-	prefMonthly   = "monthly"
-	prefReminders = "reminders"
+	prefFines       = "fines"
+	prefPayments    = "payments"
+	prefMonthly     = "monthly"
+	prefReminders   = "reminders"
+	prefSuggestions = "suggestions"
+	prefComments    = "comments"
 )
 
 type pushMessage struct {
@@ -217,6 +219,34 @@ func registerPush(app *pocketbase.PocketBase) {
 		if p.enabled() {
 			pay := e.Record
 			routine.FireAndForget(func() { p.notifyPayment(app, pay) })
+		}
+		return e.Next()
+	})
+
+	// Nyt bødeforslag: til bødekasse-administratorerne
+	app.OnRecordAfterCreateSuccess("fine_suggestions").BindFunc(func(e *core.RecordEvent) error {
+		if p.enabled() {
+			s := e.Record
+			routine.FireAndForget(func() { p.notifySuggestion(app, s) })
+		}
+		return e.Next()
+	})
+
+	// Forslag godkendt/afvist: til den, der foreslog
+	app.OnRecordAfterUpdateSuccess("fine_suggestions").BindFunc(func(e *core.RecordEvent) error {
+		orig := e.Record.Original()
+		if p.enabled() && orig.GetString("status") == "pending" && e.Record.GetString("status") != "pending" {
+			s := e.Record
+			routine.FireAndForget(func() { p.notifyDecision(app, s) })
+		}
+		return e.Next()
+	})
+
+	// Ny kommentar: til spilleren, der har fået bøden
+	app.OnRecordAfterCreateSuccess("fine_comments").BindFunc(func(e *core.RecordEvent) error {
+		if p.enabled() {
+			c := e.Record
+			routine.FireAndForget(func() { p.notifyComment(app, c) })
 		}
 		return e.Next()
 	})
@@ -419,4 +449,90 @@ func (p *pusher) sendReminders(app core.App, force bool) (int, int) {
 	}
 	app.Logger().Info("Påmindelser sendt", "players", len(rows), "devices", total)
 	return len(rows), total
+}
+
+func nameOf(app core.App, userID string) string {
+	if u, err := app.FindRecordById("users", userID); err == nil {
+		return u.GetString("name")
+	}
+	return "Nogen"
+}
+
+func fineLabel(app core.App, typeID string, qty int) string {
+	t, err := app.FindRecordById("fine_types", typeID)
+	if err != nil {
+		return "en bøde"
+	}
+	l := t.GetString("code") + " " + t.GetString("description")
+	if qty > 1 {
+		l += fmt.Sprintf(" ×%d", qty)
+	}
+	return l
+}
+
+func (p *pusher) notifySuggestion(app core.App, s *core.Record) {
+	admins, err := app.FindRecordsByFilter("users", "role = 'admin' && active = true", "", 0, 0)
+	if err != nil {
+		return
+	}
+	by := s.GetString("suggested_by")
+	body := fmt.Sprintf("%s foreslår %s til %s.", nameOf(app, by), fineLabel(app, s.GetString("fine_type"), s.GetInt("quantity")), nameOf(app, s.GetString("player")))
+	if c := s.GetString("comment"); c != "" {
+		body += " »" + c + "«"
+	}
+	for _, a := range admins {
+		if a.Id == by {
+			continue
+		}
+		p.sendToUser(app, a.Id, prefSuggestions, pushMessage{
+			Title: "Nyt bødeforslag 🕵️",
+			Body:  body,
+			URL:   "/boeder#forslag",
+			Tag:   "suggestion-" + s.Id,
+		})
+	}
+}
+
+func (p *pusher) notifyDecision(app core.App, s *core.Record) {
+	by := s.GetString("suggested_by")
+	if by == "" || by == s.GetString("decided_by") {
+		return
+	}
+	label := fineLabel(app, s.GetString("fine_type"), s.GetInt("quantity"))
+	player := nameOf(app, s.GetString("player"))
+	msg := pushMessage{URL: "/boeder#forslag", Tag: "suggestion-" + s.Id}
+	if s.GetString("status") == "approved" {
+		msg.Title = "Dit bødeforslag er godkendt ⚖️"
+		msg.Body = fmt.Sprintf("%s har fået %s.", player, label)
+		msg.URL = "/boeder"
+	} else {
+		msg.Title = "Dit bødeforslag blev afvist"
+		msg.Body = fmt.Sprintf("%s til %s blev ikke godkendt.", label, player)
+		if r := s.GetString("reject_reason"); r != "" {
+			msg.Body += " »" + r + "«"
+		}
+	}
+	p.sendToUser(app, by, prefSuggestions, msg)
+}
+
+func (p *pusher) notifyComment(app core.App, c *core.Record) {
+	fine, err := app.FindRecordById("fines", c.GetString("fine"))
+	if err != nil {
+		return
+	}
+	player := fine.GetString("player")
+	author := c.GetString("user")
+	if player == author {
+		return
+	}
+	text := c.GetString("text")
+	if r := []rune(text); len(r) > 120 {
+		text = string(r[:120]) + "…"
+	}
+	p.sendToUser(app, player, prefComments, pushMessage{
+		Title: fmt.Sprintf("%s kommenterede din bøde 💬", nameOf(app, author)),
+		Body:  fmt.Sprintf("%s: »%s«", fineLabel(app, fine.GetString("fine_type"), fine.GetInt("quantity")), text),
+		URL:   "/boeder?bode=" + fine.Id,
+		Tag:   "comment-" + c.Id,
+	})
 }

@@ -1,8 +1,27 @@
 <script lang="ts">
 	import { pb } from '$lib/pb';
 	import { auth } from '$lib/auth.svelte';
+	import { page as appPage } from '$app/state';
 	import type { Fine, User } from '$lib/types';
 	import { formatKr, formatDate, periodLabels, periodStart, toPbDate, errorMessage, type Period } from '$lib/format';
+	import Suggestions from '$lib/Suggestions.svelte';
+	import FineSocial from '$lib/FineSocial.svelte';
+	import { SocialState } from '$lib/social.svelte';
+
+	const social = new SocialState();
+	// Link fra en notifikation: /boeder?bode=<id> viser bøden øverst med kommentarerne åbne
+	let focus = $state<Fine | null>(null);
+	$effect(() => {
+		const id = appPage.url.searchParams.get('bode');
+		if (!id) return void (focus = null);
+		pb.collection('fines')
+			.getOne<Fine>(id, { expand: 'player,fine_type,issued_by' })
+			.then((f) => {
+				focus = f;
+				social.load([f.id]);
+			})
+			.catch(() => (focus = null));
+	});
 
 	const PER_PAGE = 50;
 
@@ -48,6 +67,7 @@
 				expand: 'player,fine_type,issued_by'
 			});
 			fines = reset ? res.items : [...fines, ...res.items];
+			social.load(res.items.map((f) => f.id));
 			page = p;
 			totalItems = res.totalItems;
 		} catch (err) {
@@ -83,6 +103,25 @@
 	<span class="spacer"></span>
 	{#if auth.isAdmin}<a class="btn" href="/admin">+ Giv bøde</a>{/if}
 </div>
+
+{#if focus}
+	<div class="card focus">
+		<div class="row">
+			<strong>{focus.expand?.player?.name}</strong>
+			<span class="spacer"></span>
+			<a class="small" href="/boeder">Luk</a>
+		</div>
+		<div>
+			<span class="code">{focus.expand?.fine_type?.code}</span>
+			{focus.expand?.fine_type?.description}{focus.quantity > 1 ? ` ×${focus.quantity}` : ''} ·
+			<span class="amount">{formatKr(focus.amount)}</span>
+		</div>
+		<div class="small muted">{formatDate(focus.date)}{focus.comment ? ` · ${focus.comment}` : ''}</div>
+		<FineSocial fineId={focus.id} {social} open />
+	</div>
+{/if}
+
+<Suggestions onapproved={() => load(true)} />
 
 <div class="card filters">
 	<label>
@@ -123,6 +162,7 @@
 							{f.expand?.fine_type?.description}{f.quantity > 1 ? ` ×${f.quantity}` : ''}
 						</div>
 						<div class="small muted">{formatDate(f.date)} · {f.points} p{f.comment ? ` · ${f.comment}` : ''}</div>
+						{#if !f.expand?.fine_type?.auto_monthly}<FineSocial fineId={f.id} {social} />{/if}
 					</div>
 					<div class="end">
 						<span class="amount">{formatKr(f.amount)}</span>
@@ -153,6 +193,7 @@
 								{f.expand?.fine_type?.description}
 								{#if f.quantity > 1}<span class="badge">×{f.quantity}</span>{/if}
 								{#if f.comment}<div class="small muted">{f.comment}</div>{/if}
+								{#if !f.expand?.fine_type?.auto_monthly}<FineSocial fineId={f.id} {social} />{/if}
 							</td>
 							<td class="right">{f.points}</td>
 							<td class="right amount">{formatKr(f.amount)}</td>
@@ -173,6 +214,9 @@
 </div>
 
 <style>
+	.focus {
+		border-left: 4px solid var(--navy);
+	}
 	.filters {
 		display: grid;
 		grid-template-columns: 1fr 1fr;

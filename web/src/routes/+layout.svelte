@@ -88,7 +88,9 @@
 		['/boeder', 'Bøder'],
 		['/takster', 'Bødetakster'],
 		['/kasse', 'Kassen'],
-		['/profil', 'Min profil']
+		['/profil', 'Min profil'],
+		['/statistik', 'Statistik'],
+		['/wrapped', 'Sæson-Wrapped']
 	];
 	const title = $derived(titles.find(([p]) => page.url.pathname.startsWith(p))?.[1] ?? 'Bødekassen');
 

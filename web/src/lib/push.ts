@@ -2,13 +2,15 @@ import { pb } from './pb';
 
 // Web Push i browseren. Serveren (pocketbase/server/push.go) sender notifikationerne.
 
-export type PushPref = 'fines' | 'payments' | 'monthly' | 'reminders';
+export type PushPref = 'fines' | 'payments' | 'monthly' | 'reminders' | 'comments' | 'suggestions';
 
 export const pushPrefLabels: Record<PushPref, { label: string; hint: string }> = {
 	fines: { label: 'Nye bøder', hint: 'Når du får en bøde' },
 	payments: { label: 'Indbetalinger', hint: 'Når en indbetaling er registreret' },
 	monthly: { label: 'Sæsonbidrag', hint: 'Når det månedlige sæsonbidrag tilføjes' },
-	reminders: { label: 'Ugentlig påmindelse', hint: 'Søndag kl. 18, hvis du skylder penge' }
+	reminders: { label: 'Ugentlig påmindelse', hint: 'Søndag kl. 18, hvis du skylder penge' },
+	comments: { label: 'Kommentarer', hint: 'Når nogen kommenterer en af dine bøder' },
+	suggestions: { label: 'Bødeforslag', hint: 'Når dit forslag er behandlet (admin: når der kommer nye forslag)' }
 };
 
 export function isIOS() {

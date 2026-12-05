@@ -71,6 +71,11 @@
 
 <h1 class="page-title">Min profil</h1>
 
+<div class="card shortcuts">
+	<a href="/statistik">📊 Min statistik og titler</a>
+	<a href="/wrapped">🎁 Sæson-Wrapped</a>
+</div>
+
 <div class="grid cols-2">
 	<div>
 		<section class="card">
@@ -144,6 +149,15 @@
 <button class="btn secondary logout only-mobile" onclick={logout}>Log ud</button>
 
 <style>
+	.shortcuts {
+		display: flex;
+		gap: 1.25rem;
+		flex-wrap: wrap;
+		font-weight: 600;
+	}
+	.shortcuts a {
+		text-decoration: none;
+	}
 	.logout {
 		width: 100%;
 		margin-top: 0.5rem;

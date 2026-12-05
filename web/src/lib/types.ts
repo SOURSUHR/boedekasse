@@ -13,7 +13,10 @@ export interface User extends RecordModel {
 	app_seen?: string;
 	invited?: string;
 	push_prefs?: Partial<
-		Record<'fines' | 'payments' | 'monthly' | 'reminders' | 'mail_fines' | 'mail_monthly', boolean>
+		Record<
+			'fines' | 'payments' | 'monthly' | 'reminders' | 'suggestions' | 'comments' | 'mail_fines' | 'mail_monthly',
+			boolean
+		>
 	> | null;
 }
 
@@ -83,4 +86,35 @@ export interface Settings extends RecordModel {
 	push_reminder_enabled: boolean;
 	push_reminder_min: number;
 	facebook_group_url: string;
+}
+
+export interface FineSuggestion extends RecordModel {
+	player: string;
+	fine_type: string;
+	quantity: number;
+	date: string;
+	comment: string;
+	suggested_by: string;
+	status: 'pending' | 'approved' | 'rejected';
+	decided_by: string;
+	decided_at: string;
+	reject_reason: string;
+	fine: string;
+	expand?: { player?: User; fine_type?: FineType; suggested_by?: User; decided_by?: User };
+}
+
+export const REACTIONS = ['😂', '🍺', '🤡', '🔥', '😇', '👏'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export interface FineReaction extends RecordModel {
+	fine: string;
+	user: string;
+	emoji: Reaction;
+}
+
+export interface FineComment extends RecordModel {
+	fine: string;
+	user: string;
+	text: string;
+	expand?: { user?: User };
 }
