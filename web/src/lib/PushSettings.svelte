@@ -4,14 +4,9 @@
 	import { auth } from '$lib/auth.svelte';
 	import { errorMessage } from '$lib/format';
 	import {
-		isSupported,
-		isIOS,
-		isStandalone,
-		getConfig,
-		currentSubscription,
+		detectPush,
 		enablePush,
 		disablePush,
-		syncSubscription,
 		sendTest,
 		pushPrefLabels,
 		type PushPref
@@ -32,21 +27,10 @@
 		const saved = (auth.user?.push_prefs ?? {}) as Partial<Record<PushPref, boolean>>;
 		for (const k of prefKeys) prefs[k] = saved[k] !== false;
 
-		if (!isSupported()) {
-			status = isIOS() && !isStandalone() ? 'ios-install' : 'unsupported';
-			return;
-		}
-		try {
-			const cfg = await getConfig();
-			if (!cfg.enabled) return (status = 'off');
-			publicKey = cfg.publicKey;
-		} catch {
-			return (status = 'off');
-		}
-		blocked = Notification.permission === 'denied';
-		const sub = await currentSubscription();
-		status = sub && Notification.permission === 'granted' ? 'on' : 'ready';
-		if (status === 'on') syncSubscription();
+		const d = await detectPush();
+		publicKey = d.publicKey;
+		blocked = d.blocked;
+		status = d.status;
 	});
 
 	async function turnOn() {

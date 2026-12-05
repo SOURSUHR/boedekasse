@@ -87,3 +87,27 @@ export async function syncSubscription() {
 export async function sendTest() {
 	return pb.send<{ sent: number }>('/api/bk/push/test', { method: 'POST' });
 }
+
+// Samlet status for denne enhed (bruges af Min profil og popuppen ved login)
+// unsupported: browseren kan ikke push · ios-install: iPhone skal have appen på hjemmeskærmen
+// off: serveren har ikke push sat op · ready: kan slås til · on: slået til på denne enhed
+export type PushStatus = 'unsupported' | 'ios-install' | 'off' | 'ready' | 'on';
+
+export async function detectPush(): Promise<{ status: PushStatus; publicKey: string; blocked: boolean }> {
+	if (!isSupported()) {
+		return { status: isIOS() && !isStandalone() ? 'ios-install' : 'unsupported', publicKey: '', blocked: false };
+	}
+	let publicKey = '';
+	try {
+		const cfg = await getConfig();
+		if (!cfg.enabled) return { status: 'off', publicKey: '', blocked: false };
+		publicKey = cfg.publicKey;
+	} catch {
+		return { status: 'off', publicKey: '', blocked: false };
+	}
+	const blocked = Notification.permission === 'denied';
+	const sub = await currentSubscription();
+	const status: PushStatus = sub && Notification.permission === 'granted' ? 'on' : 'ready';
+	if (status === 'on') syncSubscription();
+	return { status, publicKey, blocked };
+}
