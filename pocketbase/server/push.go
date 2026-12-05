@@ -231,13 +231,25 @@ func (p *pusher) sendToUser(app core.App, userID, pref string, msg pushMessage) 
 			VAPIDPublicKey:  p.publicKey,
 			VAPIDPrivateKey: p.privateKey,
 			TTL:             24 * 60 * 60,
-			Urgency:         webpush.UrgencyNormal,
+			// webpush-go fylder som standard op til 4096 byte, så den krypterede
+			// besked bliver ca. 4,2 KB. Apple (iPhone) tager imod den med 201,
+			// men viser den ikke. 2048 er rigeligt til vores korte beskeder.
+			RecordSize: 2048,
+			Urgency:    webpush.UrgencyNormal,
 		})
 		if err != nil {
 			app.Logger().Error("Push kunne ikke sendes", "user", userID, "tag", msg.Tag, "error", err.Error())
 			continue
 		}
 		resp.Body.Close()
+		host := s.GetString("endpoint")
+		if i := strings.Index(host, "://"); i >= 0 {
+			host = host[i+3:]
+		}
+		if i := strings.Index(host, "/"); i >= 0 {
+			host = host[:i]
+		}
+		app.Logger().Info("Push-svar", "user", userID, "tag", msg.Tag, "service", host, "status", resp.StatusCode, "apns-id", resp.Header.Get("apns-id"))
 		switch {
 		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 			// Abonnementet er udløbet eller trukket tilbage på enheden
