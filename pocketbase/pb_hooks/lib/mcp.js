@@ -16,6 +16,7 @@ Bødetakster kan angives med kode (fx "Ø01") eller id.
 Udtræk fra MobilePay Box (CSV, Excel, PDF eller skærmbillede) importeres med import_mobilepay:
 læs transaktionerne ud af udtrækket, kør først med dry_run=true, vis resultatet, og kør
 derefter med dry_run=false. Indbetalinger matches på mobilnummer, derefter navn.
+Udbetalinger og gebyrer (negative beløb) registreres som udgifter, én udgift pr. transaktion.
 Spillere slettes ikke via MCP – brug update_user med active=false for at deaktivere.
 Bøder og indbetalinger registreres i den indloggede administrators navn.`
 
@@ -772,13 +773,16 @@ const TOOLS = [
     name: "import_mobilepay",
     title: "Importér MobilePay Box-udtræk",
     description:
-      "Registrerer indbetalinger fra et udtræk af holdets MobilePay Box. Læs transaktionerne ud af udtrækket " +
+      "Registrerer indbetalinger og udgifter fra et udtræk af holdets MobilePay Box. Læs transaktionerne ud af udtrækket " +
       "(CSV, Excel, PDF eller skærmbillede) og send dem her. Hver transaktion matches til en spiller: " +
       "angivet player → mobilnummer → navn → spillerens fulde navn i beskeden. " +
       "Kør altid først med dry_run=true (standard) og vis resultatet; kør så med dry_run=false. " +
       "Samme transaktion registreres aldrig to gange, og indbetalinger der ligner en allerede manuelt " +
       "registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre force=true. " +
-      "Når en betaling matches på navn, gemmes betalerens mobilnummer på spilleren, så næste import matcher på nummer.",
+      "Når en betaling matches på navn, gemmes betalerens mobilnummer på spilleren, så næste import matcher på nummer. " +
+      "Udbetalinger og gebyrer (negative beløb, eller type=\"udgift\") registreres 1:1 som udgifter i kassen – " +
+      "én udgift pr. transaktion, aldrig lagt sammen. Send dem med negativt beløb; teksten fra udtrækket bruges som beskrivelse. " +
+      "En udgift der ligner en allerede manuelt registreret udgift (samme beløb og dag) springes over, medmindre force=true.",
     annotations: WRITE,
     inputSchema: {
       type: "object",
@@ -794,8 +798,22 @@ const TOOLS = [
             properties: {
               id: { type: "string", description: "Transaktions-id fra udtrækket, hvis der er et." },
               date: { type: "string", description: "Tidspunkt, fx 2026-12-05T14:32 eller 05.12.2026 14:32." },
-              amount: { type: ["number", "string"], description: "Beløb i kr. (fx 150 eller \"150,00\"). Udbetalinger/negative beløb springes over." },
-              name: { type: "string", description: "Betalerens navn." },
+              amount: {
+                type: ["number", "string"],
+                description: "Beløb i kr. (fx 150 eller \"150,00\"). Negativt beløb (fx -45) = udbetaling/gebyr, registreres som udgift.",
+              },
+              type: {
+                type: "string",
+                enum: ["indbetaling", "udgift"],
+                description: "Tving typen. Standard: udgift hvis beløbet er negativt, ellers indbetaling.",
+              },
+              description: { type: "string", description: "Kun udgifter: beskrivelse. Standard: beskeden/teksten fra udtrækket." },
+              category: {
+                type: "string",
+                enum: EXPENSE_CATEGORIES,
+                description: "Kun udgifter. Standard: gættes ud fra teksten (Gebyr, Øl og mad), ellers Andet.",
+              },
+              name: { type: "string", description: "Betalerens navn (for udgifter: modtageren)." },
               phone: { type: "string", description: "Betalerens mobilnummer." },
               message: { type: "string", description: "Besked fra betaleren." },
               player: { type: "string", description: "Tving match til denne spiller (id, navn, trøjenummer eller mobilnummer)." },
@@ -846,14 +864,63 @@ const TOOLS = [
         try {
           const amt = parseAmount(t.amount)
           if (amt === null) fail(`Ugyldigt beløb "${str(t.amount)}".`)
-          row.amount_kr = Math.round(amt)
-          if (row.amount_kr <= 0) {
+          const kind = str(t.type).toLowerCase()
+          if (kind && kind !== "indbetaling" && kind !== "udgift") fail(`Ugyldig type "${str(t.type)}" (indbetaling eller udgift).`)
+          row.amount_kr = Math.round(Math.abs(amt))
+          if (row.amount_kr === 0) {
             row.status = "springes over"
-            row.reason = "Beløbet er 0 eller negativt (udbetaling)."
+            row.reason = "Beløbet er 0."
             return
           }
-          if (row.amount_kr !== amt) row.note = `Afrundet fra ${amt} kr.`
+          if (row.amount_kr !== Math.abs(amt)) row.note = `Afrundet fra ${Math.abs(amt)} kr.`
           row.date = dateArg(t.date, "date") || new Date().toISOString()
+          row.type = kind || (amt < 0 ? "udgift" : "indbetaling")
+
+          if (row.type === "udgift") {
+            const text = [str(t.description), row.message, row.name].join(" ")
+            row.description = (str(t.description) || row.message || (row.name ? `MobilePay til ${row.name}` : "MobilePay-udbetaling")).slice(0, 200)
+            row.category =
+              str(t.category) ||
+              (/gebyr|fee/i.test(text) ? "Gebyr" : /(^|[^a-zæøå])øl|bajer|mad|pizza|netto|føtex|rema|bilka|lidl|meny|kiosk/i.test(text) ? "Øl og mad" : "Andet")
+            if (EXPENSE_CATEGORIES.indexOf(row.category) < 0) fail(`category skal være en af: ${EXPENSE_CATEGORIES.join(", ")}.`)
+            const key =
+              "mp:" +
+              (str(t.id) ||
+                ["ud", row.date.slice(0, 16), row.amount_kr, normPhone(t.phone) || normName(row.name) || normName(row.description)].join("|"))
+            row.external_id = key
+            if (seenKeys[key]) {
+              row.status = "dublet"
+              row.reason = `Samme transaktion som linje ${seenKeys[key]}.`
+              return
+            }
+            seenKeys[key] = row.line
+            try {
+              app.findFirstRecordByFilter("expenses", "external_id = {:k}", { k: key })
+              row.status = "allerede importeret"
+              return
+            } catch (_) {}
+            if (!t.force) {
+              const day = row.date.slice(0, 10)
+              const manual = app
+                .findRecordsByFilter(
+                  "expenses",
+                  "amount = {:a} && external_id = '' && date >= {:d1} && date < {:d2}",
+                  "date",
+                  0,
+                  0,
+                  { a: row.amount_kr, d1: day + " 00:00:00", d2: day + " 23:59:59.999" },
+                )
+                .filter((r) => !usedManual[r.id])
+              if (manual.length) {
+                usedManual[manual[0].id] = true
+                row.status = "muligvis allerede registreret"
+                row.reason = `Der er allerede en udgift på ${row.amount_kr} kr. samme dag ("${manual[0].getString("description")}", registreret manuelt). Brug force=true hvis det er en ny udgift.`
+                return
+              }
+            }
+            row.status = dryRun ? "vil blive registreret" : "registreret"
+            return
+          }
 
           // 1) tvunget spiller, 2) mobilnummer, 3) navn, 4) navn i beskeden
           let player = null
@@ -946,9 +1013,24 @@ const TOOLS = [
         }
       })
 
-      const toCreate = rows.filter((r) => r.status === "registreret" || r.status === "vil blive registreret")
-      if (!dryRun && toCreate.length) {
+      const willCreate = rows.filter((r) => r.status === "registreret" || r.status === "vil blive registreret")
+      const toCreate = willCreate.filter((r) => r.type !== "udgift")
+      const toExpense = willCreate.filter((r) => r.type === "udgift")
+      if (!dryRun && willCreate.length) {
         app.runInTransaction((tx) => {
+          const ecol = tx.findCollectionByNameOrId("expenses")
+          toExpense.forEach((r) => {
+            const x = new Record(ecol)
+            x.set("amount", r.amount_kr)
+            x.set("description", r.description)
+            x.set("category", r.category)
+            x.set("paid_to", r.name.slice(0, 100))
+            x.set("date", r.date)
+            x.set("external_id", r.external_id)
+            if (ctx.user) x.set("registered_by", ctx.user.id)
+            tx.save(x)
+            r.expense_id = x.id
+          })
           const col = tx.findCollectionByNameOrId("payments")
           toCreate.forEach((r) => {
             const p = new Record(col)
@@ -975,6 +1057,8 @@ const TOOLS = [
           transactions: rows.length,
           [dryRun ? "will_register" : "registered"]: toCreate.length,
           [dryRun ? "will_register_kr" : "registered_kr"]: total,
+          [dryRun ? "will_register_expenses" : "registered_expenses"]: toExpense.length,
+          [dryRun ? "will_register_expenses_kr" : "registered_expenses_kr"]: toExpense.reduce((sum, r) => sum + r.amount_kr, 0),
           already_imported: count("allerede importeret"),
           possibly_registered_manually: count("muligvis allerede registreret"),
           unknown_payer: count("ukendt betaler"),
