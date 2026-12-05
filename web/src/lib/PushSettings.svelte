@@ -21,7 +21,14 @@
 	let msg = $state<{ ok: boolean; text: string } | null>(null);
 
 	const prefKeys = Object.keys(pushPrefLabels) as PushPref[];
-	let prefs = $state<Record<PushPref, boolean>>({ fines: true, payments: true, monthly: true, reminders: true });
+	let prefs = $state<Record<PushPref, boolean>>({
+		fines: true,
+		payments: true,
+		monthly: true,
+		reminders: true,
+		comments: true,
+		suggestions: true
+	});
 
 	onMount(async () => {
 		const saved = (auth.user?.push_prefs ?? {}) as Partial<Record<PushPref, boolean>>;

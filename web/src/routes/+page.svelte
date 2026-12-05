@@ -3,6 +3,9 @@
 	import { auth } from '$lib/auth.svelte';
 	import type { Balance, Fine } from '$lib/types';
 	import PayMobilePay from '$lib/PayMobilePay.svelte';
+	import FineSocial from '$lib/FineSocial.svelte';
+	import { SocialState } from '$lib/social.svelte';
+	import { computeBadges, loadStatData, type Badge } from '$lib/stats';
 	import {
 		formatKr,
 		formatDate,
@@ -17,6 +20,9 @@
 	let periodFines = $state<Fine[]>([]);
 	let recent = $state<Fine[]>([]);
 	let loading = $state(true);
+	let badges = $state<Map<string, Badge[]>>(new Map());
+	let pendingSuggestions = $state(0);
+	const social = new SocialState();
 
 	let period = $state<Period>('season');
 	let metric = $state<'points' | 'amount'>('points');
@@ -28,6 +34,14 @@
 		]);
 		balances = b;
 		recent = r.items;
+		social.load(r.items.map((f) => f.id));
+		loadStatData()
+			.then((d) => (badges = computeBadges(d)))
+			.catch(() => {});
+		pb.collection('fine_suggestions')
+			.getList(1, 1, { filter: 'status = "pending"', fields: 'id' })
+			.then((x) => (pendingSuggestions = x.totalItems))
+			.catch(() => {});
 	}
 
 	async function loadPeriod(p: Period) {
@@ -87,6 +101,14 @@
 
 <h1>Hej {auth.user?.name?.split(' ')[0] || 'spiller'} 👋</h1>
 
+{#if pendingSuggestions > 0}
+	<a class="alert info notice" href="/boeder#forslag">
+		🕵️ {pendingSuggestions === 1 ? 'Der er 1 bødeforslag' : `Der er ${pendingSuggestions} bødeforslag`}, der venter{auth.isAdmin
+			? ' på din godkendelse'
+			: ''} →
+	</a>
+{/if}
+
 {#if loading}
 	<p class="muted">Indlæser…</p>
 {:else}
@@ -103,6 +125,17 @@
 				{me?.fines_count ?? 0} bøder · {me?.points_total ?? 0} point · betalt {formatKr(me?.paid_total ?? 0)}
 			</span>
 			<PayMobilePay amount={Math.max(0, me?.balance ?? 0)} />
+			{#if auth.user && (badges.get(auth.user.id)?.length ?? 0) > 0}
+				<div class="my-badges">
+					{#each badges.get(auth.user.id) ?? [] as b (b.id)}
+						<span class="pill" title={b.desc}>{b.emoji} {b.title}</span>
+					{/each}
+				</div>
+			{/if}
+			<div class="links small">
+				<a href="/statistik">📊 Min statistik</a>
+				<a href="/wrapped">🎁 Sæson-Wrapped</a>
+			</div>
 		</div>
 		<div class="card stat">
 			<span class="label">Bødekassen i alt</span>
@@ -143,9 +176,14 @@
 								<td class="rank" class:top={i < 3 && r[metric] > 0}>
 									{i === 0 && r[metric] > 0 ? '🏆' : i + 1}
 								</td>
-								<td>{r.name}</td>
-								<td class="right muted small">{r.count} stk.</td>
-								<td class="right"><strong>{metric === 'points' ? `${r.points} p` : formatKr(r.amount)}</strong></td>
+								<td>
+									<a class="plain" href="/statistik?spiller={r.id}">{r.name}</a>
+									{#each badges.get(r.id) ?? [] as b (b.id)}
+										<span class="bdg" title="{b.title}: {b.desc}">{b.emoji}</span>
+									{/each}
+								</td>
+								<td class="right muted small nowrap">{r.count} stk.</td>
+								<td class="right nowrap"><strong>{metric === 'points' ? `${r.points} p` : formatKr(r.amount)}</strong></td>
 							</tr>
 						{/each}
 					</tbody>
@@ -168,6 +206,7 @@
 									<div class="small muted">
 										{formatDate(f.date)}{f.comment ? ` · ${f.comment}` : ''}
 									</div>
+									{#if !f.expand?.fine_type?.auto_monthly}<FineSocial fineId={f.id} {social} />{/if}
 								</div>
 								<span class="amount">{formatKr(f.amount)}</span>
 							</li>
@@ -199,6 +238,50 @@
 {/if}
 
 <style>
+	.nowrap {
+		white-space: nowrap;
+	}
+	.notice {
+		display: block;
+		text-decoration: none;
+		font-weight: 600;
+		margin-bottom: 1rem;
+	}
+	.my-badges {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+		margin-top: 0.5rem;
+	}
+	.pill {
+		background: #fff7e0;
+		border: 1px solid #f1d58a;
+		border-radius: 999px;
+		padding: 0.1rem 0.55rem;
+		font-size: 0.8rem;
+		font-weight: 600;
+	}
+	.links {
+		display: flex;
+		gap: 1rem;
+		margin-top: 0.6rem;
+	}
+	.links a {
+		font-weight: 600;
+		text-decoration: none;
+	}
+	a.plain {
+		color: inherit;
+		text-decoration: none;
+	}
+	a.plain:hover {
+		text-decoration: underline;
+	}
+	.bdg {
+		font-size: 0.85rem;
+		margin-left: 0.15rem;
+		cursor: help;
+	}
 	@media (max-width: 759px) {
 		.stats {
 			grid-template-columns: 1fr 1fr;

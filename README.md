@@ -19,7 +19,12 @@ Appen er en installérbar web-app (PWA): den lægges på hjemmeskærmen på iPho
 - **Betal med MobilePay**: knap der åbner MobilePay direkte på holdets MobilePay Box med det skyldige beløb vist (QR-kode på computer)
 - Profil: ret navn, skift adgangskode, se egne indbetalinger
 - **E-mail** ved nye bøder og sæsonbidrag (kan slås fra)
-- **Push-notifikationer** ved nye bøder, indbetalinger og sæsonbidrag samt ugentlig påmindelse – hver type kan slås til og fra
+- **Push-notifikationer** ved nye bøder, indbetalinger, sæsonbidrag, kommentarer og bødeforslag samt ugentlig påmindelse – hver type kan slås til og fra
+- **Bødeforslag**: alle kan foreslå en bøde til en holdkammerat (med en kommentar om, hvad der skete). Administratoren får en notifikation og godkender (så oprettes bøden) eller afviser med én knap. Forslagsstilleren kan trække sit forslag tilbage, så længe det venter
+- **Reaktioner og kommentarer** på bøder (😂🍺🤡🔥😇👏) – spilleren får en notifikation, når nogen kommenterer en af spillerens bøder
+- **Badges og titler** på ranglisten, fx 🏆 Bødekongen, 👑 Månedens bødekonge, ⏰ Altid for sent, 🟥 Brokkehovedet, 🎩 Hattrick (3 bøder på én dag), 😇 Englen (ingen bøder i 30 dage), 💸 Storsponsoren og 🧾 Gældskongen. Sæsonbidraget tæller ikke med
+- **Statistik** for hver spiller: placering, bøder pr. måned, yndlingsbøde, dyreste bøde, værste måned, sammenligning med holdets gennemsnit og holdets titler
+- **Sæson-Wrapped**: din sæson fortalt som stories, du tapper dig igennem – og kan dele i holdets chat
 
 **Bødekasse-administrator**
 - Giv bøde til én eller flere spillere på én gang (med antal for takster "pr. gang", "pr. påbegyndt 5 min", "pr. udvisning")

@@ -215,3 +215,34 @@ onMailerRecordPasswordResetSend((e) => {
   if (!mail.resendKey()) return e.next()
   mail.sendPasswordReset(e.app, e.record, e.meta["token"])
 }, "users")
+
+// ---------------------------------------------------------------------------
+// Bødeforslag, reaktioner og kommentarer (lib/social.js)
+// ---------------------------------------------------------------------------
+onRecordCreateRequest((e) => {
+  if (!e.auth || e.auth.collection().name !== "users") throw new ForbiddenError()
+  require(`${__hooks}/lib/social.js`).prepareSuggestion(e)
+  e.next()
+}, "fine_suggestions")
+
+onRecordUpdateRequest((e) => {
+  require(`${__hooks}/lib/social.js`).decideSuggestion(e)
+  e.next()
+}, "fine_suggestions")
+
+onRecordUpdate((e) => {
+  require(`${__hooks}/lib/social.js`).approveSuggestion(e)
+  e.next()
+}, "fine_suggestions")
+
+onRecordCreateRequest((e) => {
+  if (!e.auth || e.auth.collection().name !== "users") throw new ForbiddenError()
+  require(`${__hooks}/lib/social.js`).prepareReaction(e)
+  e.next()
+}, "fine_reactions")
+
+onRecordCreateRequest((e) => {
+  if (!e.auth || e.auth.collection().name !== "users") throw new ForbiddenError()
+  require(`${__hooks}/lib/social.js`).prepareComment(e)
+  e.next()
+}, "fine_comments")
