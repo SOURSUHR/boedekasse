@@ -21,8 +21,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_SENDER_ADDRESS: ${MAIL_SENDER_ADDRESS:-}
       MAIL_SENDER_NAME: ${MAIL_SENDER_NAME:-Bødekassen}
-      # MCP-server på /mcp (Claude m.fl.) – slået fra uden token. Se README
-      MCP_TOKEN: ${MCP_TOKEN:-}
+      # MCP-server på /mcp (Claude m.fl.) – se README
+      MCP_ENABLED: ${MCP_ENABLED:-false}   # true = OAuth-login, fx connector i claude.ai
+      MCP_TOKEN: ${MCP_TOKEN:-}            # valgfrit fast token (min. 32 tegn), fx til Claude Code
     volumes:
       - pb_data:/pb/pb_data
 

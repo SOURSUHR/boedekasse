@@ -12,7 +12,8 @@ const MIN_TOKEN_LENGTH = 32
 const INSTRUCTIONS = `Administration af Bødekassen (Køge Håndbold Herresenior).
 Beløb er i hele kroner. Spillere identificeres med deres id (fra list_users).
 Bødetakster kan angives med kode (fx "Ø01") eller id.
-Spillere slettes ikke via MCP – brug update_user med active=false for at deaktivere.`
+Spillere slettes ikke via MCP – brug update_user med active=false for at deaktivere.
+Bøder og indbetalinger registreres i den indloggede administrators navn.`
 
 // PocketBase' log-niveauer (slog)
 const LEVELS = { debug: -4, info: 0, warn: 4, error: 8 }
@@ -257,7 +258,7 @@ const TOOLS = [
         send_invite: { type: "boolean", description: "Send velkomstmail. Standard: true." },
       },
     },
-    run(app, a) {
+    run(app, a, ctx) {
       const email = str(a.email).toLowerCase()
       const name = str(a.name)
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Ugyldig e-mail.")
@@ -289,7 +290,7 @@ const TOOLS = [
           invite = "ikke sendt: der er ikke sat en mailserver op"
         } else {
           try {
-            require(`${__hooks}/lib/mail.js`).sendInvite(app, u, "")
+            require(`${__hooks}/lib/mail.js`).sendInvite(app, u, ctx.user ? ctx.user.getString("name") : "")
             invite = "sendt"
           } catch (err) {
             invite = "fejlede: " + String(err)
@@ -350,10 +351,10 @@ const TOOLS = [
     description: "Sender (igen) velkomstmail med link til at vælge adgangskode. Linket gælder i 3 døgn.",
     annotations: WRITE,
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } },
-    run(app, a) {
+    run(app, a, ctx) {
       const u = findUser(app, a.id)
       if (!mailEnabled(app)) fail("Der er ikke sat en mailserver (SMTP) op.")
-      require(`${__hooks}/lib/mail.js`).sendInvite(app, u, "")
+      require(`${__hooks}/lib/mail.js`).sendInvite(app, u, ctx.user ? ctx.user.getString("name") : "")
       return { sent: true, email: u.email() }
     },
   },
@@ -444,7 +445,7 @@ const TOOLS = [
         date: { type: "string", description: "Dato for forseelsen. Standard: nu." },
       },
     },
-    run(app, a) {
+    run(app, a, ctx) {
       const ids = Array.isArray(a.player_ids) ? a.player_ids : [a.player_ids]
       if (!ids.length || !str(ids[0])) fail("player_ids mangler.")
       if (ids.length > 50) fail("Højst 50 spillere ad gangen.")
@@ -464,6 +465,7 @@ const TOOLS = [
           f.set("quantity", qty)
           f.set("date", date)
           f.set("comment", comment)
+          if (ctx.user) f.set("issued_by", ctx.user.id)
           tx.save(f)
           out.push({ id: f.id, player: p.getString("name"), amount_kr: f.getInt("amount"), points: f.getInt("points") })
         })
@@ -487,7 +489,7 @@ const TOOLS = [
         date: { type: "string", description: "Standard: nu." },
       },
     },
-    run(app, a) {
+    run(app, a, ctx) {
       const p = findUser(app, a.player_id)
       const amount = intArg(a.amount, "amount", { min: 1, max: 100000 })
       if (amount === undefined) fail("amount mangler.")
@@ -499,6 +501,7 @@ const TOOLS = [
       r.set("method", method)
       r.set("note", str(a.note).slice(0, 500))
       r.set("date", dateArg(a.date, "date") || new Date().toISOString())
+      if (ctx.user) r.set("registered_by", ctx.user.id)
       app.save(r)
       const b = app.findRecordById("balances", p.id)
       return { id: r.id, player: p.getString("name"), amount_kr: amount, method, new_balance_kr: b.getInt("balance") }
@@ -511,6 +514,10 @@ TOOLS.forEach((t) => (TOOLS_BY_NAME[t.name] = t))
 
 // ---------------------------------------------------------------- JSON-RPC
 
+function actor(ctx) {
+  return ctx.user ? `${ctx.user.getString("name")} (${ctx.user.id})` : "MCP_TOKEN"
+}
+
 function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result }
 }
@@ -519,7 +526,8 @@ function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id: id === undefined ? null : id, error: { code, message } }
 }
 
-function callTool(app, params) {
+function callTool(ctx, params) {
+  const app = ctx.app
   const name = str(params && params.name)
   const tool = TOOLS_BY_NAME[name]
   if (!tool) return { error: [-32602, `Ukendt værktøj: ${name}`] }
@@ -527,8 +535,8 @@ function callTool(app, params) {
   const write = !tool.annotations.readOnlyHint
 
   try {
-    const result = tool.run(app, args)
-    if (write) app.logger().info("MCP: " + name, "tool", name, "args", JSON.stringify(args))
+    const result = tool.run(app, args, ctx)
+    if (write) app.logger().info("MCP: " + name, "tool", name, "by", actor(ctx), "args", JSON.stringify(args))
     return {
       result: {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
@@ -538,12 +546,12 @@ function callTool(app, params) {
     }
   } catch (err) {
     const msg = err instanceof ToolError ? err.message : "Fejl: " + String((err && err.message) || err)
-    if (write) app.logger().warn("MCP: " + name + " fejlede", "tool", name, "error", msg)
+    if (write) app.logger().warn("MCP: " + name + " fejlede", "tool", name, "by", actor(ctx), "error", msg)
     return { result: { content: [{ type: "text", text: msg }], isError: true } }
   }
 }
 
-function dispatch(app, msg) {
+function dispatch(ctx, msg) {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     return rpcError(msg && msg.id, -32600, "Ugyldig JSON-RPC-besked.")
   }
@@ -573,7 +581,7 @@ function dispatch(app, msg) {
         })),
       })
     case "tools/call": {
-      const r = callTool(app, msg.params)
+      const r = callTool(ctx, msg.params)
       return r.error ? rpcError(msg.id, r.error[0], r.error[1]) : rpcResult(msg.id, r.result)
     }
     default:
@@ -583,20 +591,30 @@ function dispatch(app, msg) {
 
 // ---------------------------------------------------------------- HTTP
 
-function authorized(e) {
-  const token = ($os.getenv("MCP_TOKEN") || "").trim()
-  if (token.length < MIN_TOKEN_LENGTH) return null // slået fra
+// Returnerer { user } (OAuth), { user: null } (fast token), false (afvist) eller null (slået fra)
+function authorize(e, oauth) {
+  const staticToken = ($os.getenv("MCP_TOKEN") || "").trim()
+  const staticOn = staticToken.length >= MIN_TOKEN_LENGTH
+  if (!staticOn && !oauth.enabled()) return null
+
   const header = e.request.header.get("Authorization") || ""
   const m = /^Bearer\s+(.+)$/i.exec(header)
-  return !!m && $security.equal(m[1].trim(), token)
+  if (!m) return false
+  const token = m[1].trim()
+  if (staticOn && $security.equal(token, staticToken)) return { user: null }
+  const user = oauth.userForAccessToken(e.app, token)
+  return user ? { user } : false
 }
 
 function handle(e) {
-  const ok = authorized(e)
-  if (ok === null) return e.json(404, { error: "MCP er ikke slået til (MCP_TOKEN mangler eller er for kort)." })
-  if (!ok) {
-    e.response.header().set("WWW-Authenticate", 'Bearer realm="boedekasse-mcp"')
-    return e.json(401, { error: "Ugyldig eller manglende token." })
+  const oauth = require(`${__hooks}/lib/oauth.js`)
+  const auth = authorize(e, oauth)
+  if (auth === null) return e.json(404, { error: "MCP er ikke slået til (sæt MCP_ENABLED=true eller MCP_TOKEN)." })
+  if (!auth) {
+    e.response
+      .header()
+      .set("WWW-Authenticate", oauth.enabled() ? oauth.wwwAuthenticate(e.app) : 'Bearer realm="boedekasse-mcp"')
+    return e.json(401, { error: "Ugyldig, udløbet eller manglende token." })
   }
 
   let msg
@@ -607,7 +625,7 @@ function handle(e) {
   }
   if (Array.isArray(msg)) return e.json(400, rpcError(null, -32600, "Batch-kald understøttes ikke."))
 
-  const res = dispatch(e.app, msg)
+  const res = dispatch({ app: e.app, user: auth.user }, msg)
   if (res === null) return e.noContent(202)
   return e.json(200, res)
 }

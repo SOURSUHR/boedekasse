@@ -70,16 +70,36 @@ Alle SMTP-udbydere virker (Resend, Brevo, Postmark, Gmail med app-adgangskode m.
 
 Appen har en indbygget [MCP-server](https://modelcontextprotocol.io) på `/mcp`, så bødekassen kan administreres fra Claude og andre MCP-klienter: læse logs, oprette spillere, give bøder osv.
 
-**Slå den til** ved at sætte miljøvariablen `MCP_TOKEN` til en lang, tilfældig værdi (mindst 32 tegn), fx fra `openssl rand -hex 32`. Uden `MCP_TOKEN` svarer `/mcp` med 404.
+Der er to måder at give adgang på. Er ingen af dem slået til, svarer `/mcp` med 404.
 
-**Forbind fra Claude Code:**
+### 1) Connector i claude.ai (OAuth)
+
+1. Sæt `MCP_ENABLED=true`, og sørg for at `APP_URL` er appens offentlige HTTPS-adresse (fx `https://xn--bdekasse-54a.com`). Deploy.
+2. I claude.ai: *Settings → Connectors → Add custom connector*. Navn `Bødekassen`, URL `https://xn--bdekasse-54a.com/mcp`. Lad *OAuth Client ID/Secret* stå tomme.
+3. Tryk *Connect*. Bødekassens login-side åbner. Log ind med din administrator-bruger fra appen, og tryk **Giv adgang**.
+
+Det virker på samme måde i Claude Desktop, Claude Code (`claude mcp add --transport http boedekasse https://xn--bdekasse-54a.com/mcp`) og andre klienter, der understøtter MCP-OAuth.
+
+- Kun **aktive brugere med rollen admin** kan give adgang. Det tjekkes ved hvert kald, så adgangen stopper med det samme, hvis brugeren deaktiveres eller mister admin-rollen.
+- Bøder og indbetalinger oprettet via MCP registreres i den indloggede administrators navn.
+- Access tokens gælder 1 time og fornyes automatisk (refresh tokens gælder 30 dage og skiftes ved hver fornyelse). Kun hashes af tokens gemmes.
+- Login-forsøg begrænses til 10 fejl pr. IP pr. kvarter.
+- **Tilbagekald adgang:** slet rækkerne i `mcp_oauth_tokens` (og evt. `mcp_oauth_clients`) i PocketBase-dashboardet. Eller fjern admin-rollen fra brugeren.
+
+Endpoints: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register` (dynamisk klientregistrering), `/oauth/authorize` og `/oauth/token` (authorization code + PKCE S256).
+
+### 2) Fast token
+
+Sæt `MCP_TOKEN` til en lang, tilfældig værdi (mindst 32 tegn), fx fra `openssl rand -hex 32`, og send den som header:
 
 ```bash
 claude mcp add --transport http boedekasse https://xn--bdekasse-54a.com/mcp \
   --header "Authorization: Bearer <MCP_TOKEN>"
 ```
 
-Andre klienter: Streamable HTTP-transport, URL `https://<domæne>/mcp` og headeren `Authorization: Bearer <MCP_TOKEN>`.
+Tokenet giver fuld administratoradgang, så behandl det som en adgangskode. Skift det ved at ændre `MCP_TOKEN` og genstarte. Ændringer via tokenet registreres uden "givet af".
+
+### Værktøjer
 
 | Værktøj | Gør |
 |---|---|
@@ -94,11 +114,7 @@ Andre klienter: Streamable HTTP-transport, URL `https://<domæne>/mcp` og header
 | `give_fine` | Giv bøde til én eller flere spillere (beløb/point beregnes fra taksten) |
 | `register_payment` | Registrér indbetaling |
 
-Bemærk:
-- **Tokenet giver fuld administratoradgang.** Behandl det som en adgangskode. Skift det ved at ændre `MCP_TOKEN` og genstarte.
-- Der kan ikke slettes noget via MCP. Spillere deaktiveres i stedet.
-- Alle ændringer via MCP logges som `MCP: <værktøj>` og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
-- Bøder og indbetalinger oprettet via MCP har ingen "givet af"/"registreret af".
+Der kan ikke slettes noget via MCP; spillere deaktiveres i stedet. Alle ændringer logges som `MCP: <værktøj>` med hvem der gjorde det, og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
 
 ## Bødetakster
 
@@ -149,6 +165,7 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 | `payments` | Indbetalinger |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
 | `settings` | Én post med MobilePay Box-link, -navn og -kode |
+| `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |
 
 ### Adgangsregler
 
