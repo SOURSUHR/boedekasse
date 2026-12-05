@@ -83,6 +83,8 @@ Mails om nye bøder og sæsonbidrag sendes kun via Resend-API'et (ikke SMTP). De
 
 **Login-link og app:** Knappen i bøde- og sæsonbidragsmailene er et engangs-login-link (`/link?to=%2Fprofil#t=…`). Det gælder i 24 timer, kan kun bruges én gang og bruges til at logge ind, fx i Safari på iPhone, hvor man ikke deler login med den installerede app. Tokenet står efter `#`, så det kommer aldrig med i server- eller Cloudflare-logs, og det gemmes kun som en hash i `login_links`. Når appen åbnes fra hjemmeskærmen, gemmer den platformen i `users.app_platform` (iPhone/Android/computer). Mailen tilpasser `APP_HINT` efter platformen, og spillerlisten under Admin viser et 📱-mærke. På Android åbner links til siden den installerede app (`handle_links` i manifestet). Det kan iPhone ikke.
 
+**Opret uden invitation:** Fjern fluebenet "Send velkomstmail", når du opretter spillere. Så kan du oprette hele truppen og give bøder, uden at nogen får besked. Spillere uden `users.invited` får ingen bøde- eller sæsonbidragsmails. Mails, der springes over, sendes heller ikke senere. Spillerlisten viser "Ikke inviteret" og en knap "Invitér alle". Den sender velkomstmails én ad gangen og sætter `invited`. Logger en spiller ind med en adgangskode fra en administrator, regnes spilleren også som inviteret. Via MCP: `create_user` med `send_invite: false` og `invite_pending` (kør først med `dry_run`).
+
 Hver afsendt eller fejlet mail logges (`Resend: mail sendt` / `Resend: mail kunne ikke sendes`) og kan ses i PocketBase-loggen eller med MCP-værktøjet `read_logs`.
 
 ### SMTP (alternativ)

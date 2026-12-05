@@ -153,6 +153,11 @@ func (m *mailer) mailFine(app core.App, fine *core.Record, label string, monthly
 	if !prefOn(user, pref) {
 		return
 	}
+	// Spillere, der er oprettet uden invitation, får ingen mails endnu
+	if user.GetDateTime("invited").IsZero() {
+		app.Logger().Debug("Mail ikke sendt: spilleren er ikke inviteret endnu", "user", user.Id, "template", template)
+		return
+	}
 
 	name := user.GetString("name")
 	amount := fine.GetInt("amount")

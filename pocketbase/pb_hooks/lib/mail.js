@@ -97,6 +97,7 @@ function sendInvite(app, user, invitedBy) {
       LINK: esc(link),
       LOGIN_EMAIL: esc(user.email()),
     })
+    markInvited(app, user)
     return
   }
   const meta = app.settings().meta
@@ -118,6 +119,18 @@ ${button(link, "Vælg adgangskode")}
       html,
     }),
   )
+  markInvited(app, user)
+}
+
+// Gem hvornår spilleren blev inviteret (før det sendes ingen bøde-mails)
+function markInvited(app, user) {
+  try {
+    const u = app.findRecordById("users", user.id)
+    u.set("invited", new Date().toISOString())
+    app.save(u)
+  } catch (err) {
+    app.logger().warn("Kunne ikke markere spiller som inviteret", "user", user.id, "error", String(err))
+  }
 }
 
 // "Glemt adgangskode?" – kaldes fra onMailerRecordPasswordResetSend

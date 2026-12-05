@@ -97,6 +97,20 @@ func registerAppLinks(app *pocketbase.PocketBase) {
 		return se.Next()
 	})
 
+	// Logger en spiller ind uden invitation (fx med en adgangskode fra en
+	// administrator), regnes spilleren som inviteret fra nu af.
+	app.OnRecordAuthRequest("users").BindFunc(func(e *core.RecordAuthRequestEvent) error {
+		if e.Record != nil && e.Record.GetDateTime("invited").IsZero() {
+			if u, err := e.App.FindRecordById("users", e.Record.Id); err == nil {
+				u.Set("invited", types.NowDateTime())
+				if err := e.App.Save(u); err != nil {
+					e.App.Logger().Warn("Kunne ikke markere spiller som inviteret", "user", u.Id, "error", err.Error())
+				}
+			}
+		}
+		return e.Next()
+	})
+
 	// Ryd op i udløbne links én gang i timen
 	app.Cron().MustAdd("bk_login_links_cleanup", "17 * * * *", func() {
 		_, err := app.DB().NewQuery("DELETE FROM login_links WHERE expires < {:now}").
