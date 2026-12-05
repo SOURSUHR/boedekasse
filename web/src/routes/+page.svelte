@@ -92,10 +92,13 @@
 {:else}
 	<div class="grid cols-3 stats">
 		<div class="card stat mine">
-			<span class="label">Du skylder</span>
+			<span class="label">{(me?.balance ?? 0) < 0 ? 'Du har til gode' : 'Du skylder'}</span>
 			<span class="value" class:red={(me?.balance ?? 0) > 0} class:green={(me?.balance ?? 0) <= 0}>
-				{formatKr(Math.max(0, me?.balance ?? 0))}
+				{formatKr(Math.abs(me?.balance ?? 0))}
 			</span>
+			{#if (me?.balance ?? 0) < 0}
+				<span class="small green">Forudbetalt – nye bøder trækkes automatisk herfra.</span>
+			{/if}
 			<span class="small muted">
 				{me?.fines_count ?? 0} bøder · {me?.points_total ?? 0} point · betalt {formatKr(me?.paid_total ?? 0)}
 			</span>

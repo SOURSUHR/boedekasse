@@ -309,6 +309,10 @@ form.stack,
 	background: #e7f6ed;
 	color: var(--green);
 }
+.alert.info {
+	background: #e8f0fb;
+	color: var(--navy);
+}
 
 .empty {
 	color: var(--muted);

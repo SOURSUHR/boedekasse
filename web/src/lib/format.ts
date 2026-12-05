@@ -4,6 +4,13 @@ const monthFmt = new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeri
 
 export const formatKr = (n: number) => `${kr.format(n ?? 0)} kr`;
 
+/** Saldo som tekst: positiv = skylder, negativ = til gode (forudbetalt) */
+export function formatBalance(balance: number) {
+	if (balance > 0) return `skylder ${formatKr(balance)}`;
+	if (balance < 0) return `${formatKr(-balance)} til gode`;
+	return 'intet udestående';
+}
+
 export const formatDate = (s: string) => (s ? dateFmt.format(new Date(s.replace(' ', 'T'))) : '');
 
 export const formatMonth = (d: Date) => monthFmt.format(d);

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { pb } from '$lib/pb';
 	import type { Balance, Payment } from '$lib/types';
-	import { formatKr, formatDate, todayInput, inputToPbDate, errorMessage } from '$lib/format';
+	import { formatKr, formatBalance, formatDate, todayInput, inputToPbDate, errorMessage } from '$lib/format';
 
 	let balances = $state<Balance[]>([]);
 	let payments = $state<Payment[]>([]);
@@ -29,6 +29,17 @@
 
 	const selectedBalance = $derived(balances.find((b) => b.id === player));
 	const debtors = $derived(balances.filter((b) => b.balance > 0).sort((a, b) => b.balance - a.balance));
+	const creditors = $derived(balances.filter((b) => b.balance < 0).sort((a, b) => a.balance - b.balance));
+
+	// Hvad sker der med beløbet: dækker gæld og/eller går til forudbetaling
+	const split = $derived.by(() => {
+		if (!selectedBalance || !amount || amount < 1) return null;
+		const debt = Math.max(0, selectedBalance.balance);
+		const toDebt = Math.min(debt, amount);
+		const prepaid = amount - toDebt;
+		const after = selectedBalance.balance - amount;
+		return { toDebt, prepaid, after };
+	});
 
 	function pick(b: Balance) {
 		player = b.id;
@@ -49,7 +60,8 @@
 				method,
 				note: note.trim()
 			});
-			msg = { ok: true, text: `${formatKr(amount)} registreret for ${selectedBalance?.name}.` };
+			const extra = split && split.prepaid > 0 ? ` ${formatKr(-split.after)} står nu til gode.` : '';
+			msg = { ok: true, text: `${formatKr(amount)} registreret for ${selectedBalance?.name}.${extra}` };
 			player = '';
 			amount = null;
 			note = '';
@@ -78,7 +90,7 @@
 					<select bind:value={player} required onchange={() => (amount = selectedBalance && selectedBalance.balance > 0 ? selectedBalance.balance : amount)}>
 						<option value="" disabled>Vælg spiller…</option>
 						{#each balances as b (b.id)}
-							<option value={b.id}>{b.name} — skylder {formatKr(Math.max(0, b.balance))}</option>
+							<option value={b.id}>{b.name} — {formatBalance(b.balance)}</option>
 						{/each}
 					</select>
 				</label>
@@ -86,6 +98,18 @@
 					<label>Beløb (kr) <input type="number" min="1" step="1" bind:value={amount} required /></label>
 					<label>Dato <input type="date" bind:value={date} required /></label>
 				</div>
+				{#if split}
+					<div class="alert {split.prepaid > 0 ? 'info' : 'success'} small">
+						{#if split.prepaid > 0 && split.toDebt > 0}
+							{formatKr(split.toDebt)} dækker gælden, og {formatKr(split.prepaid)} er forudbetaling.
+						{:else if split.prepaid > 0}
+							Hele beløbet er forudbetaling.
+						{:else}
+							Beløbet går til gælden.
+						{/if}
+						Bagefter: <strong>{formatBalance(split.after)}</strong>.
+					</div>
+				{/if}
 				<label>
 					Betalingsmåde
 					<select bind:value={method}>
@@ -119,6 +143,23 @@
 				</table>
 			{/if}
 		</section>
+
+		{#if creditors.length}
+			<section class="card">
+				<h2>Har penge til gode</h2>
+				<p class="small muted">Har betalt forud. Nye bøder trækkes automatisk fra.</p>
+				<table>
+					<tbody>
+						{#each creditors as c (c.id)}
+							<tr>
+								<td>{c.name}</td>
+								<td class="right green"><strong>{formatKr(-c.balance)}</strong></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</section>
+		{/if}
 	</div>
 
 	<section class="card">

@@ -109,11 +109,16 @@
 					<tr><td>Bøder i alt ({balance.fines_count} stk.)</td><td class="right amount">{formatKr(balance.fines_total)}</td></tr>
 					<tr><td>Indbetalt</td><td class="right green">− {formatKr(balance.paid_total)}</td></tr>
 					<tr>
-						<td><strong>Saldo</strong></td>
-						<td class="right"><strong class:red={balance.balance > 0}>{formatKr(balance.balance)}</strong></td>
+						<td><strong>{balance.balance < 0 ? 'Til gode' : 'Saldo'}</strong></td>
+						<td class="right">
+							<strong class:red={balance.balance > 0} class:green={balance.balance < 0}>{formatKr(Math.abs(balance.balance))}</strong>
+						</td>
 					</tr>
 				</tbody>
 			</table>
+			{#if balance.balance < 0}
+				<p class="small muted">Du har betalt forud. Nye bøder trækkes automatisk fra beløbet, du har til gode.</p>
+			{/if}
 			<PayMobilePay amount={Math.max(0, balance.balance)} />
 		{/if}
 		<h3 class="sub">Mine indbetalinger</h3>

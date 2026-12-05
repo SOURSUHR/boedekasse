@@ -88,6 +88,8 @@
 			const periodSum = fines.reduce((a, f) => a + f.amount, 0);
 			out.push('', `💰 Bøder i alt: ${formatKr(total)} (indbetalt ${formatKr(paid)})`);
 			out.push(`🔴 Udestående: ${formatKr(outstanding)}`);
+			const credit = balances.reduce((a, b) => a + Math.max(0, -b.balance), 0);
+			if (credit > 0) out.push(`💚 Forudbetalt (til gode): ${formatKr(credit)}`);
 			out.push(`🧾 Bøder i ${rangeTitle(range)}: ${fines.length} stk. for ${formatKr(periodSum)}`);
 		}
 
