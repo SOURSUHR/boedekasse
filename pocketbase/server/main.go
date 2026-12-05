@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/apis"
@@ -116,7 +117,11 @@ func main() {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
 		Func: func(e *core.ServeEvent) error {
 			if !e.Router.HasRoute(http.MethodGet, "/{path...}") {
-				e.Router.GET("/{path...}", apis.Static(os.DirFS(publicDir), indexFallback))
+				static := apis.Static(os.DirFS(publicDir), indexFallback)
+				e.Router.GET("/{path...}", func(re *core.RequestEvent) error {
+					setStaticCacheHeaders(re.Response.Header(), re.Request.URL.Path)
+					return static(re)
+				})
 			}
 
 			return e.Next()
@@ -136,4 +141,23 @@ func defaultPublicDir() string {
 	}
 
 	return filepath.Join(os.Args[0], "../pb_public")
+}
+
+// setStaticCacheHeaders styrer caching af appens filer – også i Cloudflare,
+// som ellers gemmer .js-filer (bl.a. service-worker.js) i 4 timer, så
+// telefonerne bliver ved med at få en gammel service worker efter en deploy.
+func setStaticCacheHeaders(h http.Header, path string) {
+	switch {
+	case strings.HasPrefix(path, "/_app/immutable/"):
+		// filnavne med hash – ændres aldrig
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	case path == "/service-worker.js", path == "/_app/version.json",
+		path == "/manifest.webmanifest", strings.HasSuffix(path, ".html"),
+		!strings.Contains(strings.TrimPrefix(path, "/"), "."):
+		// service worker, app-skal og SPA-sider: altid frisk fra serveren
+		h.Set("Cache-Control", "no-store")
+	default:
+		// ikoner o.l.
+		h.Set("Cache-Control", "public, max-age=3600")
+	}
 }
