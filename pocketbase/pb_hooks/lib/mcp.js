@@ -10,8 +10,12 @@ const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 const MIN_TOKEN_LENGTH = 32
 
 const INSTRUCTIONS = `Administration af Bødekassen (Køge Håndbold Herresenior).
-Beløb er i hele kroner. Spillere identificeres med deres id (fra list_users).
+Beløb er i hele kroner. Spillere kan angives med id (fra list_users), fulde navn,
+trøjenummer (fx "#7") eller mobilnummer (8 cifre).
 Bødetakster kan angives med kode (fx "Ø01") eller id.
+Udtræk fra MobilePay Box (CSV, Excel, PDF eller skærmbillede) importeres med import_mobilepay:
+læs transaktionerne ud af udtrækket, kør først med dry_run=true, vis resultatet, og kør
+derefter med dry_run=false. Indbetalinger matches på mobilnummer, derefter navn.
 Spillere slettes ikke via MCP – brug update_user med active=false for at deaktivere.
 Bøder og indbetalinger registreres i den indloggede administrators navn.`
 
@@ -43,19 +47,109 @@ function intArg(v, name, { min, max, def } = {}) {
 function dateArg(v, name) {
   const s = str(v)
   if (!s) return ""
-  const d = new Date(s)
+  // Dansk format fra MobilePay: 05.12.2026 14:32 / 5-12-2026 / 05/12/2026
+  const dk = /^(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{4})(?:[ T,]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?)?$/.exec(s)
+  const d = dk
+    ? new Date(+dk[3], +dk[2] - 1, +dk[1], +(dk[4] || 12), +(dk[5] || 0), +(dk[6] || 0))
+    : new Date(s)
   if (isNaN(d.getTime())) fail(`${name} er ikke en gyldig dato (brug fx 2026-12-05).`)
   return d.toISOString()
 }
 
-function findUser(app, id) {
-  const s = str(id)
-  if (!s) fail("Spillerens id mangler.")
+// Mobilnummer -> 8 cifre (fjerner +45/0045, mellemrum m.m.). "" hvis ugyldigt.
+function normPhone(v) {
+  let d = str(v).replace(/\D/g, "")
+  if (d.length === 12 && d.indexOf("0045") === 0) d = d.slice(4)
+  if (d.length === 10 && d.indexOf("45") === 0) d = d.slice(2)
+  return d.length === 8 ? d : ""
+}
+
+function normName(v) {
+  return str(v).toLowerCase().replace(/\s+/g, " ")
+}
+
+// { playerId: "12345678" }
+function phoneMap(app) {
+  const m = {}
+  app.findRecordsByFilter("player_phones", "", "", 0, 0).forEach((r) => (m[r.getString("player")] = r.getString("phone")))
+  return m
+}
+
+function phoneOf(app, playerId) {
+  try {
+    return app.findFirstRecordByFilter("player_phones", "player = {:p}", { p: playerId }).getString("phone")
+  } catch (_) {
+    return ""
+  }
+}
+
+function userByPhone(app, phone) {
+  try {
+    const r = app.findFirstRecordByFilter("player_phones", "phone = {:p}", { p: phone })
+    return app.findRecordById("users", r.getString("player"))
+  } catch (_) {
+    return null
+  }
+}
+
+// Sætter (eller med "" / null fjerner) en spillers mobilnummer.
+function setPhone(app, user, value) {
+  let existing = null
+  try {
+    existing = app.findFirstRecordByFilter("player_phones", "player = {:p}", { p: user.id })
+  } catch (_) {}
+  if (value === null || str(value) === "") {
+    if (existing) app.delete(existing)
+    return ""
+  }
+  const phone = normPhone(value)
+  if (!phone) fail(`"${str(value)}" er ikke et gyldigt dansk mobilnummer (8 cifre).`)
+  const other = userByPhone(app, phone)
+  if (other && other.id !== user.id) fail(`Nummeret ${phone} tilhører allerede ${other.getString("name")}.`)
+  const r = existing || new Record(app.findCollectionByNameOrId("player_phones"))
+  r.set("player", user.id)
+  r.set("phone", phone)
+  app.save(r)
+  return phone
+}
+
+// Finder en spiller ud fra id, mobilnummer, trøjenummer ("#7" eller "7") eller navn.
+function findUser(app, ref) {
+  const s = str(ref)
+  if (!s) fail("Spilleren mangler (id, navn, trøjenummer eller mobilnummer).")
   try {
     return app.findRecordById("users", s)
-  } catch (_) {
-    fail(`Fandt ingen spiller med id "${s}".`)
+  } catch (_) {}
+
+  const phone = normPhone(s)
+  if (phone && /^[+\d\s-]+$/.test(s)) {
+    const u = userByPhone(app, phone)
+    if (u) return u
+    fail(`Ingen spiller har mobilnummeret ${phone}.`)
   }
+
+  const num = /^#?\s*(\d{1,2})$/.exec(s)
+  if (num) {
+    const hits = app.findRecordsByFilter("users", "number = {:n} && active = true", "", 0, 0, { n: +num[1] })
+    if (hits.length === 1) return hits[0]
+    if (hits.length > 1) fail(`Flere aktive spillere har nummer ${num[1]}: ${hits.map((u) => u.getString("name")).join(", ")}.`)
+    fail(`Ingen aktiv spiller har trøjenummer ${num[1]}.`)
+  }
+
+  const all = app.findRecordsByFilter("users", "", "-active,name", 0, 0)
+  const n = normName(s)
+  const pick = (list, what) => {
+    const active = list.filter((u) => u.getBool("active"))
+    const use = active.length ? active : list
+    if (use.length === 1) return use[0]
+    if (use.length > 1) fail(`"${s}" passer på flere spillere (${what}): ${use.map((u) => u.getString("name")).join(", ")}. Brug id.`)
+    return null
+  }
+  return (
+    pick(all.filter((u) => normName(u.getString("name")) === n), "navn") ||
+    pick(all.filter((u) => normName(u.getString("name")).indexOf(n) >= 0), "del af navn") ||
+    fail(`Fandt ingen spiller, der passer på "${s}". Brug list_users.`)
+  )
 }
 
 function findFineType(app, ref) {
@@ -71,7 +165,7 @@ function findFineType(app, ref) {
   }
 }
 
-function userOut(u) {
+function userOut(u, phone) {
   return {
     id: u.id,
     name: u.getString("name"),
@@ -79,6 +173,7 @@ function userOut(u) {
     role: u.getString("role") || "player",
     active: u.getBool("active"),
     number: u.getInt("number") || null,
+    phone: phone || null,
     verified: u.verified(),
     created: u.getString("created"),
   }
@@ -205,32 +300,35 @@ const TOOLS = [
   {
     name: "list_users",
     title: "Vis spillere",
-    description: "Viser spillere med rolle, aktiv-status, trøjenummer og saldo (skyldigt beløb).",
+    description: "Viser spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (skyldigt beløb).",
     annotations: READ,
     inputSchema: {
       type: "object",
       properties: {
         include_inactive: { type: "boolean", description: "Medtag deaktiverede spillere. Standard: false." },
-        search: { type: "string", description: "Søg i navn eller e-mail." },
+        search: { type: "string", description: "Søg i navn, e-mail eller mobilnummer." },
+        without_phone: { type: "boolean", description: "Kun spillere uden mobilnummer." },
       },
     },
     run(app, a) {
-      const parts = []
-      const params = {}
-      if (!a.include_inactive) parts.push("active = true")
-      const search = str(a.search)
-      if (search) {
-        parts.push("(name ~ {:s} || email ~ {:s})")
-        params.s = search
-      }
-      const users = app.findRecordsByFilter("users", parts.join(" && "), "name", 0, 0, params)
+      const phones = phoneMap(app)
+      const search = normName(a.search)
+      const searchPhone = normPhone(a.search) || (/^\d{3,}$/.test(search) ? search : "")
+      const users = app
+        .findRecordsByFilter("users", a.include_inactive ? "" : "active = true", "name", 0, 0)
+        .filter((u) => {
+          if (a.without_phone && phones[u.id]) return false
+          if (!search) return true
+          if (searchPhone && (phones[u.id] || "").indexOf(searchPhone) >= 0) return true
+          return normName(u.getString("name")).indexOf(search) >= 0 || u.email().toLowerCase().indexOf(search) >= 0
+        })
       const bal = {}
       app.findRecordsByFilter("balances", "", "", 0, 0).forEach((b) => (bal[b.id] = b))
       return {
         count: users.length,
         users: users.map((u) => {
           const b = bal[u.id]
-          return Object.assign(userOut(u), {
+          return Object.assign(userOut(u, phones[u.id]), {
             fines_total_kr: b ? b.getInt("fines_total") : 0,
             paid_total_kr: b ? b.getInt("paid_total") : 0,
             balance_kr: b ? b.getInt("balance") : 0,
@@ -255,6 +353,7 @@ const TOOLS = [
         name: { type: "string", description: "Fulde navn." },
         role: { type: "string", enum: ["player", "admin"], description: "Standard: player." },
         number: { type: "integer", minimum: 0, maximum: 99, description: "Trøjenummer." },
+        phone: { type: "string", description: "Mobilnummer (8 cifre, bruges til at matche MobilePay-indbetalinger)." },
         send_invite: { type: "boolean", description: "Send velkomstmail. Standard: true." },
       },
     },
@@ -266,6 +365,12 @@ const TOOLS = [
       const role = str(a.role) || "player"
       if (role !== "player" && role !== "admin") fail("role skal være player eller admin.")
       const number = intArg(a.number, "number", { min: 0, max: 99 })
+      const phone = str(a.phone) ? normPhone(a.phone) : ""
+      if (str(a.phone) && !phone) fail(`"${str(a.phone)}" er ikke et gyldigt dansk mobilnummer (8 cifre).`)
+      if (phone) {
+        const other = userByPhone(app, phone)
+        if (other) fail(`Nummeret ${phone} tilhører allerede ${other.getString("name")}.`)
+      }
 
       try {
         app.findFirstRecordByFilter("users", "email = {:e}", { e: email })
@@ -282,7 +387,10 @@ const TOOLS = [
       u.set("role", role)
       u.set("active", true)
       if (number !== undefined) u.set("number", number)
-      app.save(u)
+      app.runInTransaction((tx) => {
+        tx.save(u)
+        if (phone) setPhone(tx, u, phone)
+      })
 
       let invite = "ikke sendt"
       if (a.send_invite !== false) {
@@ -297,26 +405,27 @@ const TOOLS = [
           }
         }
       }
-      return { created: userOut(u), invite }
+      return { created: userOut(u, phone), invite }
     },
   },
   {
     name: "update_user",
     title: "Redigér spiller",
     description:
-      "Ændrer navn, e-mail, rolle, trøjenummer eller aktiv-status for en spiller. " +
+      "Ændrer navn, e-mail, rolle, trøjenummer, mobilnummer eller aktiv-status for en spiller. " +
       "Deaktivér med active=false (spilleren kan så ikke få automatiske bøder, men historikken bevares).",
     annotations: Object.assign({}, WRITE, { idempotentHint: true }),
     inputSchema: {
       type: "object",
       required: ["id"],
       properties: {
-        id: { type: "string" },
+        id: { type: "string", description: "Id, navn, trøjenummer eller mobilnummer." },
         name: { type: "string" },
         email: { type: "string" },
         role: { type: "string", enum: ["player", "admin"] },
         active: { type: "boolean" },
         number: { type: ["integer", "null"], minimum: 0, maximum: 99, description: "null fjerner nummeret." },
+        phone: { type: ["string", "null"], description: "Mobilnummer (8 cifre). null eller tom fjerner det." },
       },
     },
     run(app, a) {
@@ -341,8 +450,12 @@ const TOOLS = [
       const losesAdmin = wasAdmin && (u.getString("role") !== "admin" || !u.getBool("active"))
       if (losesAdmin && adminCount(app) <= 1) fail("Der skal være mindst én aktiv bødekasse-administrator.")
 
-      app.save(u)
-      return { updated: userOut(u) }
+      let phone = phoneOf(app, u.id)
+      app.runInTransaction((tx) => {
+        tx.save(u)
+        if (a.phone !== undefined) phone = setPhone(tx, u, a.phone)
+      })
+      return { updated: userOut(u, phone) }
     },
   },
   {
@@ -350,7 +463,7 @@ const TOOLS = [
     title: "Send velkomstmail",
     description: "Sender (igen) velkomstmail med link til at vælge adgangskode. Linket gælder i 3 døgn.",
     annotations: WRITE,
-    inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } },
+    inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string", description: "Id, navn, trøjenummer eller mobilnummer." } } },
     run(app, a, ctx) {
       const u = findUser(app, a.id)
       if (!mailEnabled(app)) fail("Der er ikke sat mail op (RESEND_API_KEY eller SMTP).")
@@ -380,7 +493,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        player_id: { type: "string" },
+        player_id: { type: "string", description: "Id, navn, trøjenummer eller mobilnummer." },
         from: { type: "string", description: "Fra og med dato, fx 2026-08-01." },
         to: { type: "string", description: "Til (ikke med) dato." },
         limit: { type: "integer", minimum: 1, maximum: 500, description: "Standard: 50." },
@@ -391,7 +504,7 @@ const TOOLS = [
       const params = {}
       if (str(a.player_id)) {
         parts.push("player = {:p}")
-        params.p = str(a.player_id)
+        params.p = findUser(app, a.player_id).id
       }
       if (str(a.from)) {
         parts.push("date >= {:from}")
@@ -438,7 +551,12 @@ const TOOLS = [
       type: "object",
       required: ["player_ids", "fine_type"],
       properties: {
-        player_ids: { type: "array", items: { type: "string" }, minItems: 1 },
+        player_ids: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description: "Spillerne: id, fulde navn, trøjenummer (fx \"#7\") eller mobilnummer.",
+        },
         fine_type: { type: "string", description: "Kode (fx Ø01) eller id." },
         quantity: { type: "integer", minimum: 1, description: "Antal. Standard: 1." },
         comment: { type: "string" },
@@ -454,6 +572,11 @@ const TOOLS = [
       const date = dateArg(a.date, "date") || new Date().toISOString()
       const comment = str(a.comment).slice(0, 500)
       const players = ids.map((id) => findUser(app, id))
+      const seen = {}
+      players.forEach((p) => {
+        if (seen[p.id]) fail(`${p.getString("name")} er angivet flere gange.`)
+        seen[p.id] = true
+      })
 
       const out = []
       app.runInTransaction((tx) => {
@@ -482,7 +605,7 @@ const TOOLS = [
       type: "object",
       required: ["player_id", "amount"],
       properties: {
-        player_id: { type: "string" },
+        player_id: { type: "string", description: "Id, navn, trøjenummer eller mobilnummer." },
         amount: { type: "integer", minimum: 1, description: "Beløb i hele kroner." },
         method: { type: "string", enum: ["MobilePay", "Kontant", "Bankoverførsel", "Andet"], description: "Standard: MobilePay." },
         note: { type: "string" },
@@ -505,6 +628,227 @@ const TOOLS = [
       app.save(r)
       const b = app.findRecordById("balances", p.id)
       return { id: r.id, player: p.getString("name"), amount_kr: amount, method, new_balance_kr: b.getInt("balance") }
+    },
+  },  {
+    name: "import_mobilepay",
+    title: "Importér MobilePay Box-udtræk",
+    description:
+      "Registrerer indbetalinger fra et udtræk af holdets MobilePay Box. Læs transaktionerne ud af udtrækket " +
+      "(CSV, Excel, PDF eller skærmbillede) og send dem her. Hver transaktion matches til en spiller: " +
+      "angivet player → mobilnummer → navn → spillerens fulde navn i beskeden. " +
+      "Kør altid først med dry_run=true (standard) og vis resultatet; kør så med dry_run=false. " +
+      "Samme transaktion registreres aldrig to gange, og indbetalinger der ligner en allerede manuelt " +
+      "registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre force=true. " +
+      "Når en betaling matches på navn, gemmes betalerens mobilnummer på spilleren, så næste import matcher på nummer.",
+    annotations: WRITE,
+    inputSchema: {
+      type: "object",
+      required: ["transactions"],
+      properties: {
+        transactions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 500,
+          items: {
+            type: "object",
+            required: ["amount"],
+            properties: {
+              id: { type: "string", description: "Transaktions-id fra udtrækket, hvis der er et." },
+              date: { type: "string", description: "Tidspunkt, fx 2026-12-05T14:32 eller 05.12.2026 14:32." },
+              amount: { type: ["number", "string"], description: "Beløb i kr. (fx 150 eller \"150,00\"). Udbetalinger/negative beløb springes over." },
+              name: { type: "string", description: "Betalerens navn." },
+              phone: { type: "string", description: "Betalerens mobilnummer." },
+              message: { type: "string", description: "Besked fra betaleren." },
+              player: { type: "string", description: "Tving match til denne spiller (id, navn, trøjenummer eller mobilnummer)." },
+              force: { type: "boolean", description: "Registrér selv om den ligner en allerede registreret indbetaling." },
+            },
+          },
+        },
+        dry_run: { type: "boolean", description: "Vis kun hvad der ville ske. Standard: true." },
+        save_phones: { type: "boolean", description: "Gem betalerens mobilnummer på spilleren ved match på navn. Standard: true." },
+      },
+    },
+    run(app, a, ctx) {
+      const list = Array.isArray(a.transactions) ? a.transactions : []
+      if (!list.length) fail("transactions mangler.")
+      if (list.length > 500) fail("Højst 500 transaktioner ad gangen.")
+      const dryRun = a.dry_run !== false
+      const savePhones = a.save_phones !== false
+
+      const users = app.findRecordsByFilter("users", "", "-active,name", 0, 0)
+      const byId = {}
+      users.forEach((u) => (byId[u.id] = u))
+      const phones = phoneMap(app)
+      const playerByPhone = {}
+      Object.keys(phones).forEach((pid) => (playerByPhone[phones[pid]] = pid))
+
+      const uniqueActive = (list) => {
+        const act = list.filter((u) => u.getBool("active"))
+        const use = act.length ? act : list
+        return use.length === 1 ? use[0] : use.length > 1 ? use : null
+      }
+
+      const parseAmount = (v) => {
+        if (typeof v === "number") return v
+        let t = str(v).replace(/kr\.?|dkk|\s/gi, "")
+        if (t.indexOf(",") >= 0) t = t.replace(/\./g, "").replace(",", ".")
+        const n = Number(t)
+        return isNaN(n) ? null : n
+      }
+
+      const usedManual = {}
+      const seenKeys = {}
+      const rows = []
+
+      list.forEach((t, i) => {
+        t = t || {}
+        const row = { line: i + 1, name: str(t.name), phone: normPhone(t.phone) || str(t.phone) || null, message: str(t.message) }
+        rows.push(row)
+        try {
+          const amt = parseAmount(t.amount)
+          if (amt === null) fail(`Ugyldigt beløb "${str(t.amount)}".`)
+          row.amount_kr = Math.round(amt)
+          if (row.amount_kr <= 0) {
+            row.status = "springes over"
+            row.reason = "Beløbet er 0 eller negativt (udbetaling)."
+            return
+          }
+          if (row.amount_kr !== amt) row.note = `Afrundet fra ${amt} kr.`
+          row.date = dateArg(t.date, "date") || new Date().toISOString()
+
+          // 1) tvunget spiller, 2) mobilnummer, 3) navn, 4) navn i beskeden
+          let player = null
+          if (str(t.player)) {
+            player = findUser(app, t.player)
+            row.matched_by = "player"
+          }
+          const phone = normPhone(t.phone)
+          if (!player && phone && playerByPhone[phone]) {
+            player = byId[playerByPhone[phone]]
+            row.matched_by = "mobilnummer"
+          }
+          if (!player && row.name) {
+            const n = normName(row.name)
+            const hit = uniqueActive(users.filter((u) => normName(u.getString("name")) === n))
+            if (Array.isArray(hit)) fail(`Navnet passer på flere spillere: ${hit.map((u) => u.getString("name")).join(", ")}. Angiv player.`)
+            if (hit) {
+              player = hit
+              row.matched_by = "navn"
+            }
+          }
+          if (!player && row.message) {
+            const m = normName(row.message)
+            const hit = uniqueActive(users.filter((u) => {
+              const n = normName(u.getString("name"))
+              return n.length >= 5 && m.indexOf(n) >= 0
+            }))
+            if (Array.isArray(hit)) fail(`Beskeden nævner flere spillere: ${hit.map((u) => u.getString("name")).join(", ")}. Angiv player.`)
+            if (hit) {
+              player = hit
+              row.matched_by = "besked"
+            }
+          }
+          if (!player) {
+            row.status = "ukendt betaler"
+            row.reason = "Ingen spiller matcher nummer eller navn. Angiv player for denne linje (og evt. mobilnummer med update_user)."
+            return
+          }
+          row.player_id = player.id
+          row.player = player.getString("name")
+
+          // Dubletter: samme transaktion importeret før / to gange i udtrækket
+          const key =
+            "mp:" +
+            (str(t.id) || [row.date.slice(0, 16), row.amount_kr, phone || normName(row.name) || player.id].join("|"))
+          row.external_id = key
+          if (seenKeys[key]) {
+            row.status = "dublet"
+            row.reason = `Samme transaktion som linje ${seenKeys[key]}.`
+            return
+          }
+          seenKeys[key] = row.line
+          try {
+            app.findFirstRecordByFilter("payments", "external_id = {:k}", { k: key })
+            row.status = "allerede importeret"
+            return
+          } catch (_) {}
+
+          // Ligner en manuelt registreret indbetaling (samme spiller, beløb og dag)?
+          if (!t.force) {
+            const day = row.date.slice(0, 10)
+            const manual = app
+              .findRecordsByFilter(
+                "payments",
+                "player = {:p} && amount = {:a} && external_id = '' && date >= {:d1} && date < {:d2}",
+                "date",
+                0,
+                0,
+                { p: player.id, a: row.amount_kr, d1: day + " 00:00:00", d2: day + " 23:59:59.999" },
+              )
+              .filter((r) => !usedManual[r.id])
+            if (manual.length) {
+              usedManual[manual[0].id] = true
+              row.status = "muligvis allerede registreret"
+              row.reason = `${player.getString("name")} har allerede en indbetaling på ${row.amount_kr} kr. samme dag (registreret manuelt). Brug force=true hvis det er en ny betaling.`
+              return
+            }
+          }
+
+          if (phone && !phones[player.id] && !playerByPhone[phone] && savePhones) {
+            row.save_phone = phone
+            phones[player.id] = phone
+            playerByPhone[phone] = player.id
+          }
+          row.status = dryRun ? "vil blive registreret" : "registreret"
+        } catch (err) {
+          if (!(err instanceof ToolError)) throw err
+          row.status = "fejl"
+          row.reason = err.message
+        }
+      })
+
+      const toCreate = rows.filter((r) => r.status === "registreret" || r.status === "vil blive registreret")
+      if (!dryRun && toCreate.length) {
+        app.runInTransaction((tx) => {
+          const col = tx.findCollectionByNameOrId("payments")
+          toCreate.forEach((r) => {
+            const p = new Record(col)
+            p.set("player", r.player_id)
+            p.set("amount", r.amount_kr)
+            p.set("method", "MobilePay")
+            p.set("date", r.date)
+            p.set("external_id", r.external_id)
+            const note = ["MobilePay Box", r.name, r.message].filter((x) => x).join(" – ")
+            p.set("note", note.slice(0, 500))
+            if (ctx.user) p.set("registered_by", ctx.user.id)
+            tx.save(p)
+            r.payment_id = p.id
+            if (r.save_phone) setPhone(tx, byId[r.player_id], r.save_phone)
+          })
+        })
+      }
+
+      const count = (s) => rows.filter((r) => r.status === s).length
+      const total = toCreate.reduce((sum, r) => sum + r.amount_kr, 0)
+      return {
+        dry_run: dryRun,
+        summary: {
+          transactions: rows.length,
+          [dryRun ? "will_register" : "registered"]: toCreate.length,
+          [dryRun ? "will_register_kr" : "registered_kr"]: total,
+          already_imported: count("allerede importeret"),
+          possibly_registered_manually: count("muligvis allerede registreret"),
+          unknown_payer: count("ukendt betaler"),
+          skipped: count("springes over") + count("dublet"),
+          errors: count("fejl"),
+          phones_saved: toCreate.filter((r) => r.save_phone).length,
+        },
+        rows: rows.map((r) => {
+          const o = Object.assign({}, r)
+          delete o.external_id
+          return o
+        }),
+      }
     },
   },
 ]
