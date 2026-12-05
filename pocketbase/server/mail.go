@@ -156,20 +156,24 @@ func (m *mailer) mailFine(app core.App, fine *core.Record, label string, monthly
 
 	name := user.GetString("name")
 	amount := fine.GetInt("amount")
-	saldo := "–"
+	saldo, saldoLabel := "–", "Saldo"
 	if bal, ok := balanceOf(app, user.Id); ok {
 		switch {
 		case bal < 0:
-			saldo = fmt.Sprintf("%d kr. indbetalt på forskud", -bal)
+			saldo, saldoLabel = fmt.Sprintf("%d kr.", -bal), "Indbetalt på forskud"
+		case bal > 0:
+			saldo, saldoLabel = fmt.Sprintf("%d kr.", bal), "Du skylder nu i alt"
 		default:
-			saldo = fmt.Sprintf("%d kr.", bal)
+			saldo, saldoLabel = "0 kr.", "Du skylder"
 		}
 	}
 	vars := map[string]string{
-		"NAVN":   html.EscapeString(firstNonEmpty(name, "spiller")),
-		"BELOEB": fmt.Sprintf("%d kr.", amount),
-		"SALDO":  html.EscapeString(saldo),
-		"LINK":   html.EscapeString(appURL(app) + "/profil"),
+		"NAVN":        html.EscapeString(firstNonEmpty(name, "spiller")),
+		"BELOEB":      fmt.Sprintf("%d kr.", amount),
+		"SALDO":       html.EscapeString(saldo),
+		"SALDO_LABEL": html.EscapeString(saldoLabel),
+		"LINK":        html.EscapeString(loginLink(app, user.Id, "/profil")),
+		"APP_HINT":    html.EscapeString(appHint(user)),
 	}
 
 	var subject string

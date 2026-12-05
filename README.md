@@ -81,6 +81,8 @@ Skabelonerne skal være **publiceret** i Resend. Variablerne bruges med `{{{NAVN
 
 Mails om nye bøder og sæsonbidrag sendes kun via Resend-API'et (ikke SMTP). De sendes fra en kø med ca. 0,6 sek. imellem, så Resends grænse på 2 kald i sekundet overholdes, når sæsonbidraget tildeles hele holdet. Spillerne kan slå dem fra under **Min profil → E-mails** (gemmes i `users.push_prefs` som `mail_fines`/`mail_monthly`).
 
+**Login-link og app:** Knappen i bøde- og sæsonbidragsmailene er et engangs-login-link (`/link?to=%2Fprofil#t=…`). Det gælder i 24 timer, kan kun bruges én gang og bruges til at logge ind, fx i Safari på iPhone, hvor man ikke deler login med den installerede app. Tokenet står efter `#`, så det kommer aldrig med i server- eller Cloudflare-logs, og det gemmes kun som en hash i `login_links`. Når appen åbnes fra hjemmeskærmen, gemmer den platformen i `users.app_platform` (iPhone/Android/computer). Mailen tilpasser `APP_HINT` efter platformen, og spillerlisten under Admin viser et 📱-mærke. På Android åbner links til siden den installerede app (`handle_links` i manifestet). Det kan iPhone ikke.
+
 Hver afsendt eller fejlet mail logges (`Resend: mail sendt` / `Resend: mail kunne ikke sendes`) og kan ses i PocketBase-loggen eller med MCP-værktøjet `read_logs`.
 
 ### SMTP (alternativ)
@@ -234,13 +236,14 @@ Dockerfile         # samlet image: PocketBase + bygget frontend
 
 | Collection | Indhold |
 |---|---|
-| `users` | Spillere (auth). Ekstra felter: `role` (`player`/`admin`), `active`, `number` |
+| `users` | Spillere (auth). Ekstra felter: `role` (`player`/`admin`), `active`, `number`, `app_platform`/`app_seen` (installeret app) |
 | `player_phones` | Spillernes mobilnumre (kun administratorer kan se dem) |
 | `fine_types` | Bødetakster |
 | `fines` | Givne bøder. `amount`/`points` beregnes på serveren og gemmes som snapshot |
 | `payments` | Indbetalinger. `external_id` er MobilePay-transaktionen ved import (forhindrer dobbeltregistrering) |
 | `balances` | View: bøder, point, indbetalt og saldo pr. spiller |
 | `settings` | Én post med MobilePay Box-link, -navn og -kode, påmindelse (`push_reminder_enabled`, `push_reminder_min`) og `facebook_group_url` |
+| `login_links` | Engangs-login-links fra mails (hash, udløb, brugt). Kun serveren har adgang |
 | `push_subscriptions` | Push-abonnementer, ét pr. enhed (kun serveren har adgang). Spillerens valg ligger i `users.push_prefs` |
 | `mcp_oauth_*` | OAuth-klienter, -koder og -tokens til MCP-serveren (kun serveren har adgang) |
 

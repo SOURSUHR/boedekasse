@@ -174,6 +174,7 @@ function userOut(u, phone) {
     active: u.getBool("active"),
     number: u.getInt("number") || null,
     phone: phone || null,
+    app: u.getString("app_platform") || null,
     verified: u.verified(),
     created: u.getString("created"),
   }

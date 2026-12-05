@@ -290,6 +290,10 @@ form.stack,
 	background: #dfe7ff;
 	color: var(--blue);
 }
+.badge.app {
+	background: #dff3e8;
+	color: #1e6b40;
+}
 
 .code {
 	font-weight: 700;

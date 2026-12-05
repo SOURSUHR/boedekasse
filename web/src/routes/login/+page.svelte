@@ -3,6 +3,8 @@
 	import { auth } from '$lib/auth.svelte';
 	import { errorMessage } from '$lib/format';
 	import { pb } from '$lib/pb';
+	import { page } from '$app/state';
+	import { safeNext } from '$lib/format';
 
 	let email = $state('');
 	let password = $state('');
@@ -31,7 +33,7 @@
 		busy = true;
 		try {
 			await auth.login(email, password);
-			goto('/');
+			goto(safeNext(page.url.searchParams.get('next')));
 		} catch (err) {
 			const msg = errorMessage(err);
 			error = msg.includes('authenticate') ? 'Forkert e-mail eller adgangskode.' : msg;

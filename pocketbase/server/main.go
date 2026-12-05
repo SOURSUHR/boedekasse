@@ -112,6 +112,9 @@ func main() {
 	// Web Push-notifikationer (bøder, indbetalinger, sæsonbidrag, påmindelser)
 	registerPush(app)
 
+	// Installeret app + login-links i mails
+	registerAppLinks(app)
+
 	// static route to serves files from the provided public dir
 	// (if publicDir exists and the route path is not already defined)
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{

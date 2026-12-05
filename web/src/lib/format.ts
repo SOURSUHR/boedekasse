@@ -2,6 +2,11 @@ const kr = new Intl.NumberFormat('da-DK', { maximumFractionDigits: 0 });
 const dateFmt = new Intl.DateTimeFormat('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 const monthFmt = new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeric' });
 
+/** Kun stier i appen (ikke //andet-domæne) må bruges som mål efter login */
+export function safeNext(s: string | null | undefined) {
+	return s && s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : '/';
+}
+
 export const formatKr = (n: number) => `${kr.format(n ?? 0)} kr`;
 
 /** Saldo som tekst: positiv = skylder, negativ = indbetalt på forskud (udbetales ikke) */

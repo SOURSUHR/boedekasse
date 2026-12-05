@@ -9,6 +9,8 @@ export interface User extends RecordModel {
 	active: boolean;
 	number: number;
 	avatar: string;
+	app_platform?: '' | 'ios' | 'android' | 'desktop';
+	app_seen?: string;
 	push_prefs?: Partial<
 		Record<'fines' | 'payments' | 'monthly' | 'reminders' | 'mail_fines' | 'mail_monthly', boolean>
 	> | null;
