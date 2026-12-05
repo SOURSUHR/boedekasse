@@ -98,6 +98,15 @@ onRecordUpdateRequest((e) => {
 cronAdd("monthly_fees", "0 6 1 * *", () => {
   const { applyMonthlyFees } = require(`${__hooks}/lib/season.js`)
   const n = applyMonthlyFees($app)
+  if (n) {
+    require(`${__hooks}/lib/activity.js`).log($app, {
+      actorName: "Systemet",
+      source: "system",
+      action: "monthly_fees",
+      summary: `Gav sæsonbidrag til ${n} spillere (automatisk)`,
+      details: { created: n },
+    })
+  }
   $app.logger().info("Månedlige bøder tildelt", "count", n)
 })
 
@@ -109,6 +118,12 @@ routerAdd("POST", "/api/bk/monthly-fees", (e) => {
   const body = e.requestInfo().body || {}
   const { applyMonthlyFees } = require(`${__hooks}/lib/season.js`)
   const created = applyMonthlyFees(e.app, body.year || 0, body.month || 0)
+  const a = require(`${__hooks}/lib/activity.js`)
+  a.log(e.app, Object.assign(a.actorOf(e.auth), {
+    action: "monthly_fees",
+    summary: `Gav sæsonbidrag til ${created} spillere`,
+    details: { year: body.year || null, month: body.month || null, created },
+  }))
   return e.json(200, { created })
 }, $apis.requireAuth("users"))
 
@@ -200,6 +215,14 @@ routerAdd("POST", "/api/bk/invite/{id}", (e) => {
     e.app.logger().error("Invitation kunne ikke sendes", "error", String(err))
     throw new BadRequestError("Mailen kunne ikke sendes: " + String(err))
   }
+  const a = require(`${__hooks}/lib/activity.js`)
+  a.log(e.app, Object.assign(a.actorOf(e.auth), {
+    action: "invite",
+    collection: "users",
+    recordId: user.id,
+    summary: `Sendte invitation til ${user.getString("name")}`,
+    details: { email: user.email() },
+  }))
   return e.json(200, { sent: true, email: user.email() })
 }, $apis.requireAuth("users"))
 
@@ -295,6 +318,14 @@ routerAdd("POST", "/api/bk/seasons/close", (e) => {
     tx.save(s)
     created = { id: s.id, name, start_date: s.getString("start_date"), closed: open ? open.getString("name") : null }
   })
+  const act = require(`${__hooks}/lib/activity.js`)
+  act.log(e.app, Object.assign(act.actorOf(e.auth), {
+    action: "season_close",
+    collection: "seasons",
+    recordId: created.id,
+    summary: created.closed ? `Afsluttede sæson ${created.closed} og startede ${name}` : `Startede sæson ${name}`,
+    details: created,
+  }))
   e.app.logger().info("Sæson afsluttet", "by", e.auth.getString("name"), "closed", created.closed, "new", name)
   return e.json(200, created)
 }, $apis.requireAuth("users"))

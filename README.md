@@ -179,6 +179,7 @@ Tokenet giver fuld administratoradgang, så behandl det som en adgangskode. Skif
 |---|---|
 | `app_status` | Overblik: spillere, bøder, indbetalinger, udestående, mailopsætning, fejl seneste døgn |
 | `read_logs` | Læser PocketBase-loggen (API-kald, fejl, cron, mails) med filter på niveau, tidsrum og tekst |
+| `list_activity` | Aktivitetsloggen: hvem har gjort hvad (filtrér på spiller, tidsrum, kilde, handling, collection, tekst). Med `include_requests` også spillerens API-kald |
 | `list_users` | Spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (`without_phone` viser dem uden nummer) |
 | `create_user` | Opretter spiller/admin og sender velkomstmail |
 | `update_user` | Ret navn, e-mail, rolle, trøjenummer, mobilnummer; deaktivér med `active=false` |
@@ -202,7 +203,20 @@ Giv Claude udtrækket (fil eller skærmbillede) og bed om at registrere indbetal
 
 Betalinger der ikke kan matches, vises som *ukendt betaler*, så Claude kan spørge, hvem de er fra. Samme transaktion registreres aldrig to gange, og en betaling der ligner en allerede manuelt registreret indbetaling (samme spiller, beløb og dag) springes over, medmindre man beder om det. Udbetalinger og gebyrer (negative beløb) registreres **1:1 som udgifter** i kassen – én udgift pr. transaktion, aldrig lagt sammen. Teksten fra udtrækket bliver udgiftens beskrivelse, modtageren gemmes som *betalt til*, og kategorien gættes (*Gebyr*, *Øl og mad*, ellers *Andet*) men kan angives. Også udgifter importeres kun én gang, og en udgift der ligner en allerede manuelt registreret udgift (samme beløb og dag) springes over, medmindre man beder om det.
 
-Der kan ikke slettes noget via MCP; spillere deaktiveres i stedet. Alle ændringer logges som `MCP: <værktøj>` med hvem der gjorde det, og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
+Der kan ikke slettes noget via MCP; spillere deaktiveres i stedet. Alle ændringer logges som `MCP: <værktøj>` med hvem der gjorde det, både i PocketBase-loggen (`read_logs`, dashboardet under *Logs*) og i aktivitetsloggen (`list_activity`).
+
+### Aktivitetslog
+
+Alt hvad spillere og administratorer gør, gemmes i collectionen `activity_log` (kun synlig for superusers og via MCP):
+
+- **Oprettelser, rettelser og sletninger** fra appen og PocketBase-dashboardet: bøder, indbetalinger, udgifter, bødeforslag (også godkendt/afvist), reaktioner, kommentarer, profiler, takster, sæsoner, indstillinger m.m. Rettelser gemmes med feltændringer (før/efter). Adgangskoder gemmes aldrig, der står kun at den er ændret.
+- **Logins** (adgangskode, login-link fra mail) med IP og browser. Fornyelse af en eksisterende session logges ikke her.
+- **Admin-handlinger:** invitationer, sæsonafslutning, sæsonbidrag (også det automatiske den 1. i måneden).
+- **Skrivende MCP-kald** med argumenter og resultat.
+
+Samtidig er bruger-id og IP slået til i PocketBase' request-log, og den gemmes i 90 dage. Så kan man også se, hvilke sider og data en spiller har hentet (`list_activity` med `user` og `include_requests=true`). Aktivitetsloggen ryddes for linjer ældre end to år. Spørg fx Claude: *"Hvad har Jonas lavet i dag?"* eller *"Hvem har slettet bøder den seneste måned?"*.
+
+Fortæl holdet at appen logger, hvem der gør hvad.
 
 ## Bødetakster
 
