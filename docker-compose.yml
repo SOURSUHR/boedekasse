@@ -21,6 +21,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_SENDER_ADDRESS: ${MAIL_SENDER_ADDRESS:-}
       MAIL_SENDER_NAME: ${MAIL_SENDER_NAME:-Bødekassen}
+      # MCP-server på /mcp (Claude m.fl.) – slået fra uden token. Se README
+      MCP_TOKEN: ${MCP_TOKEN:-}
     volumes:
       - pb_data:/pb/pb_data
 

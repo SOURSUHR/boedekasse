@@ -66,6 +66,40 @@ Mailserveren sættes med miljøvariabler (anvendes ved hver opstart):
 
 Alle SMTP-udbydere virker (Resend, Brevo, Postmark, Gmail med app-adgangskode m.fl.). Uden SMTP opretter administratoren spillerne med en startadgangskode som før.
 
+## MCP-server (Claude)
+
+Appen har en indbygget [MCP-server](https://modelcontextprotocol.io) på `/mcp`, så bødekassen kan administreres fra Claude og andre MCP-klienter: læse logs, oprette spillere, give bøder osv.
+
+**Slå den til** ved at sætte miljøvariablen `MCP_TOKEN` til en lang, tilfældig værdi (mindst 32 tegn), fx fra `openssl rand -hex 32`. Uden `MCP_TOKEN` svarer `/mcp` med 404.
+
+**Forbind fra Claude Code:**
+
+```bash
+claude mcp add --transport http boedekasse https://xn--bdekasse-54a.com/mcp \
+  --header "Authorization: Bearer <MCP_TOKEN>"
+```
+
+Andre klienter: Streamable HTTP-transport, URL `https://<domæne>/mcp` og headeren `Authorization: Bearer <MCP_TOKEN>`.
+
+| Værktøj | Gør |
+|---|---|
+| `app_status` | Overblik: spillere, bøder, indbetalinger, udestående, mailopsætning, fejl seneste døgn |
+| `read_logs` | Læser PocketBase-loggen (API-kald, fejl, cron, mails) med filter på niveau, tidsrum og tekst |
+| `list_users` | Spillere med rolle, aktiv-status, nummer og saldo |
+| `create_user` | Opretter spiller/admin og sender velkomstmail |
+| `update_user` | Ret navn, e-mail, rolle, nummer; deaktivér med `active=false` |
+| `send_invite` | Sender velkomstmailen igen |
+| `list_fine_types` | Bødetaksterne |
+| `list_fines` | Bøder, filtreret på spiller og periode |
+| `give_fine` | Giv bøde til én eller flere spillere (beløb/point beregnes fra taksten) |
+| `register_payment` | Registrér indbetaling |
+
+Bemærk:
+- **Tokenet giver fuld administratoradgang.** Behandl det som en adgangskode. Skift det ved at ændre `MCP_TOKEN` og genstarte.
+- Der kan ikke slettes noget via MCP. Spillere deaktiveres i stedet.
+- Alle ændringer via MCP logges som `MCP: <værktøj>` og kan ses i loggen (også via `read_logs`) og i PocketBase-dashboardet under *Logs*.
+- Bøder og indbetalinger oprettet via MCP har ingen "givet af"/"registreret af".
+
 ## Bødetakster
 
 Seedes automatisk ved første opstart (fra den officielle prisliste):
@@ -100,7 +134,7 @@ Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 
 ```
 pocketbase/
   pb_migrations/   # datamodel, adgangsregler og seed af takster
-  pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoint
+  pb_hooks/        # beregning af beløb/point, månedlig S01, admin-endpoints, MCP-server (/mcp)
 web/               # SvelteKit-frontend (SPA)
 Dockerfile         # samlet image: PocketBase + bygget frontend
 ```
