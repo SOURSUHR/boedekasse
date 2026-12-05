@@ -117,7 +117,7 @@ function adminCount(app) {
 }
 
 function mailEnabled(app) {
-  return !!app.settings().smtp.enabled
+  return require(`${__hooks}/lib/mail.js`).mailEnabled(app)
 }
 
 // ---------------------------------------------------------------- værktøjer
@@ -197,7 +197,7 @@ const TOOLS = [
         fines_total_kr: fines,
         paid_total_kr: paid,
         outstanding_kr: fines - paid,
-        mail: { enabled: !!s.smtp.enabled, host: s.smtp.host, sender: s.meta.senderAddress, app_url: s.meta.appURL },
+        mail: (() => { const m = require(`${__hooks}/lib/mail.js`).mailInfo(app); return { enabled: m.enabled, via: m.via, host: m.host, sender: m.sender, app_url: m.appURL } })(),
         errors_last_24h: errs.length ? errs[0].n : 0,
       }
     },
@@ -287,7 +287,7 @@ const TOOLS = [
       let invite = "ikke sendt"
       if (a.send_invite !== false) {
         if (!mailEnabled(app)) {
-          invite = "ikke sendt: der er ikke sat en mailserver op"
+          invite = "ikke sendt: der er ikke sat mail op"
         } else {
           try {
             require(`${__hooks}/lib/mail.js`).sendInvite(app, u, ctx.user ? ctx.user.getString("name") : "")
@@ -353,7 +353,7 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } },
     run(app, a, ctx) {
       const u = findUser(app, a.id)
-      if (!mailEnabled(app)) fail("Der er ikke sat en mailserver (SMTP) op.")
+      if (!mailEnabled(app)) fail("Der er ikke sat mail op (RESEND_API_KEY eller SMTP).")
       require(`${__hooks}/lib/mail.js`).sendInvite(app, u, ctx.user ? ctx.user.getString("name") : "")
       return { sent: true, email: u.email() }
     },
