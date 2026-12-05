@@ -313,9 +313,21 @@ func balanceOf(app core.App, userID string) (int, bool) {
 	return b.GetInt("balance"), true
 }
 
+// balanceLabel: positiv saldo = skylder, negativ = indbetalt på forskud (udbetales ikke)
+func balanceLabel(bal int) string {
+	switch {
+	case bal > 0:
+		return fmt.Sprintf("Du skylder %d kr.", bal)
+	case bal < 0:
+		return fmt.Sprintf("Du har %d kr. indbetalt på forskud.", -bal)
+	default:
+		return "Du skylder ingenting."
+	}
+}
+
 func saldoText(app core.App, userID string) string {
 	if bal, ok := balanceOf(app, userID); ok {
-		return fmt.Sprintf(" Saldo: %d kr.", bal)
+		return " " + balanceLabel(bal)
 	}
 	return ""
 }

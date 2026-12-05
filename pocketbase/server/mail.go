@@ -158,7 +158,12 @@ func (m *mailer) mailFine(app core.App, fine *core.Record, label string, monthly
 	amount := fine.GetInt("amount")
 	saldo := "–"
 	if bal, ok := balanceOf(app, user.Id); ok {
-		saldo = fmt.Sprintf("%d kr.", bal)
+		switch {
+		case bal < 0:
+			saldo = fmt.Sprintf("%d kr. indbetalt på forskud", -bal)
+		default:
+			saldo = fmt.Sprintf("%d kr.", bal)
+		}
 	}
 	vars := map[string]string{
 		"NAVN":   html.EscapeString(firstNonEmpty(name, "spiller")),

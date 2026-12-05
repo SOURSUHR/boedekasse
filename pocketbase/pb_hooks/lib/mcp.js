@@ -279,9 +279,14 @@ const TOOLS = [
       const balances = app.findRecordsByFilter("balances", "", "", 0, 0)
       let fines = 0
       let paid = 0
+      let owed = 0
+      let credit = 0
       balances.forEach((b) => {
         fines += b.getInt("fines_total")
         paid += b.getInt("paid_total")
+        const bal = b.getInt("balance")
+        if (bal > 0) owed += bal
+        else credit -= bal
       })
       return {
         players_active: app.countRecords("users", $dbx.hashExp({ active: true })),
@@ -291,7 +296,8 @@ const TOOLS = [
         payments_count: app.countRecords("payments"),
         fines_total_kr: fines,
         paid_total_kr: paid,
-        outstanding_kr: fines - paid,
+        outstanding_kr: owed,
+        prepaid_credit_kr: credit,
         mail: (() => { const m = require(`${__hooks}/lib/mail.js`).mailInfo(app); return { enabled: m.enabled, via: m.via, host: m.host, sender: m.sender, app_url: m.appURL } })(),
         push: {
           enabled: !!($os.getenv("VAPID_PUBLIC_KEY") && $os.getenv("VAPID_PRIVATE_KEY")),
@@ -305,7 +311,7 @@ const TOOLS = [
   {
     name: "list_users",
     title: "Vis spillere",
-    description: "Viser spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (skyldigt beløb).",
+    description: "Viser spillere med rolle, aktiv-status, trøjenummer, mobilnummer og saldo (balance_kr: positiv = skylder, negativ = indbetalt på forskud (udbetales ikke, bruges til kommende bøder), se også credit_kr).",
     annotations: READ,
     inputSchema: {
       type: "object",
@@ -337,6 +343,7 @@ const TOOLS = [
             fines_total_kr: b ? b.getInt("fines_total") : 0,
             paid_total_kr: b ? b.getInt("paid_total") : 0,
             balance_kr: b ? b.getInt("balance") : 0,
+            credit_kr: b ? Math.max(0, -b.getInt("balance")) : 0,
             points: b ? b.getInt("points_total") : 0,
           })
         }),
@@ -632,7 +639,8 @@ const TOOLS = [
       if (ctx.user) r.set("registered_by", ctx.user.id)
       app.save(r)
       const b = app.findRecordById("balances", p.id)
-      return { id: r.id, player: p.getString("name"), amount_kr: amount, method, new_balance_kr: b.getInt("balance") }
+      const nb = b.getInt("balance")
+      return { id: r.id, player: p.getString("name"), amount_kr: amount, method, new_balance_kr: nb, credit_kr: Math.max(0, -nb) }
     },
   },  {
     name: "import_mobilepay",
