@@ -142,7 +142,47 @@ onBootstrap((e) => {
     settings.smtp.tls = env("SMTP_TLS") ? env("SMTP_TLS") === "true" : settings.smtp.port === 465
     changed = true
   }
+  // Bag en reverse proxy (Dokploy/Traefik, Caddy, Nginx): læs klientens IP fra fx X-Forwarded-For
+  if (env("PB_TRUSTED_PROXY_HEADERS")) {
+    settings.trustedProxy.headers = env("PB_TRUSTED_PROXY_HEADERS").split(",").map((h) => h.trim()).filter((h) => h)
+    settings.trustedProxy.useLeftmostIP = env("PB_TRUSTED_PROXY_LEFTMOST") === "true"
+    changed = true
+  }
   if (changed) e.app.save(settings)
+})
+
+// ---------------------------------------------------------------------------
+// PocketBase-superuser (dashboardet på /_/) fra miljøvariabler ved hver opstart:
+// PB_SUPERUSER_EMAIL + PB_SUPERUSER_PASSWORD opretter superuseren eller sætter
+// en ny adgangskode, ligesom "pocketbase superuser upsert". Fjern variablerne
+// igen bagefter, hvis adgangskoden ikke skal ligge i miljøet.
+// ---------------------------------------------------------------------------
+onBootstrap((e) => {
+  e.next()
+  const email = ($os.getenv("PB_SUPERUSER_EMAIL") || "").trim().toLowerCase()
+  const password = $os.getenv("PB_SUPERUSER_PASSWORD") || ""
+  if (!email || !password) return
+  if (password.length < 10) {
+    e.app.logger().error("PB_SUPERUSER_PASSWORD skal være mindst 10 tegn – superuser ikke oprettet")
+    return
+  }
+  try {
+    let su = null
+    try {
+      su = e.app.findAuthRecordByEmail("_superusers", email)
+    } catch (_) {}
+    if (su && su.validatePassword(password)) return
+    const created = !su
+    if (!su) {
+      su = new Record(e.app.findCollectionByNameOrId("_superusers"))
+      su.setEmail(email)
+    }
+    su.setPassword(password)
+    e.app.save(su)
+    e.app.logger().info(created ? "Superuser oprettet fra miljøvariabler" : "Superuser-adgangskode opdateret fra miljøvariabler", "email", email)
+  } catch (err) {
+    e.app.logger().error("Superuser kunne ikke oprettes fra miljøvariabler", "error", String(err))
+  }
 })
 
 // Send velkomstmail/invitation til en spiller (kun admin)

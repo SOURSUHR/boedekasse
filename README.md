@@ -208,8 +208,11 @@ Repoet indeholder en `Dockerfile` (PocketBase + bygget frontend i ét image på 
    BK_ADMIN_NAME=Kasserer
    PB_SUPERUSER_EMAIL=it@eksempel.dk
    PB_SUPERUSER_PASSWORD=<anden stærk adgangskode>
+   PB_TRUSTED_PROXY_HEADERS=X-Forwarded-For
    ```
-   `BK_ADMIN_*` opretter bødekasse-administratoren (login i appen). `PB_SUPERUSER_*` giver adgang til PocketBase-dashboardet på `/_/`. Begge bruges kun, hvis brugerne ikke findes i forvejen, så variablerne kan fjernes igen efter første deploy.
+   `BK_ADMIN_*` opretter bødekasse-administratoren (login i appen) og bruges kun ved allerførste opstart. `PB_TRUSTED_PROXY_HEADERS` får PocketBase til at se brugernes rigtige IP bag Dokploys proxy (bruges til logs og begrænsning af login-forsøg).
+
+   **Adgang til PocketBase-dashboardet (`/_/`):** `PB_SUPERUSER_EMAIL` og `PB_SUPERUSER_PASSWORD` opretter superuseren ved opstart, eller giver den den nye adgangskode, hvis den findes (som `pocketbase superuser upsert`, men uden at skulle ind i containeren). Adgangskoden skal være mindst 10 tegn. Har du glemt den, så sæt en ny i variablen og genstart. Variablerne kan fjernes igen bagefter.
 5. **Advanced → Volumes:** Tilføj et *Volume Mount* med navnet `boedekasse-data` og Mount Path `/pb/pb_data`.
    **Vigtigt:** Uden det mistes alle bøder ved næste deploy.
 6. **Domains:** Tilføj jeres domæne (fx `boeder.koge-hb.dk`) med Container Port `8080`, HTTPS slået til og certifikat `Let's Encrypt`. Peg domænets DNS (A-record) på Dokploy-serverens IP.
