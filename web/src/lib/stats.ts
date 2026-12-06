@@ -142,6 +142,7 @@ export function computeBadges(data: StatData, now = data.to): Map<string, Badge[
 	// Hattrick: 3+ bøder samme dag
 	const perDay = new Map<string, number>();
 	for (const f of fun) {
+		if (f.points < 0) continue; // minuspoint (fx for at stikke en bøde) er ikke en bøde
 		const k = `${f.player}|${dayKey(f.date)}`;
 		perDay.set(k, (perDay.get(k) ?? 0) + 1);
 	}
@@ -152,7 +153,7 @@ export function computeBadges(data: StatData, now = data.to): Map<string, Badge[
 
 	// Englen: ingen bøder de sidste 30 dage (men har været med i sæsonen)
 	const seen = new Set(data.fines.map((f) => f.player));
-	const recent = new Set(fun.filter((f) => f.date >= thirty).map((f) => f.player));
+	const recent = new Set(fun.filter((f) => f.date >= thirty && f.points >= 0).map((f) => f.player));
 	give(
 		[...active].filter((id) => seen.has(id) && !recent.has(id)),
 		{ id: 'angel', emoji: '😇', title: 'Englen', desc: 'Ingen bøder de sidste 30 dage' }

@@ -245,7 +245,7 @@ Seedes automatisk ved første opstart (fra den officielle prisliste):
 | F03 | Fest | Månedens duks | 75 kr | 2 | Færreste bøder på en måned i beløb |
 | S01 | Sæson | Sæsonbidrag øl | 100 kr | 0 | Månedligt automatisk |
 
-Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 30 kr / 3 point).
+Ved takster med antal ganges både beløb og point med antallet (fx Ø01 × 3 = 30 kr / 3 point). Point kan være negative, fx en takst *Stikker en bøde* med 0 kr og -1 point. Så trækker bøden point fra på ranglisten. Minuspoint tæller ikke med i *Hattrick* og *Englen*.
 
 ## Projektstruktur
 

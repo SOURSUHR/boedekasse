@@ -88,9 +88,10 @@
 			<label>Beskrivelse <input bind:value={form.description} required /></label>
 			<div class="row two">
 				<label>Beløb (kr) <input type="number" min="0" step="1" bind:value={form.amount} /></label>
-				<label>Point <input type="number" min="0" step="1" bind:value={form.points} /></label>
+				<label>Point <input type="number" min="-1000" max="1000" step="1" bind:value={form.points} title="Negativt tal giver minuspoint, fx -1 for at stikke en bøde" /></label>
 				<label>Sortering <input type="number" step="1" bind:value={form.sort} /></label>
 			</div>
+			<p class="small muted">Point kan være negative (fx -1 for "Stikker en bøde"). Så trækker bøden point fra spillerens samlede antal.</p>
 			<label>Bemærkning <input bind:value={form.note} /></label>
 			<label class="check"><input type="checkbox" bind:checked={form.per_unit} /> Beløb ganges med antal (pr. gang / pr. påbegyndt 5 min …)</label>
 			{#if form.per_unit}
