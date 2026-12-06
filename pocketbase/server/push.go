@@ -207,7 +207,8 @@ func registerPush(app *pocketbase.PocketBase) {
 
 	// Ny bøde (også automatisk sæsonbidrag): push og e-mail
 	app.OnRecordAfterCreateSuccess("fines").BindFunc(func(e *core.RecordEvent) error {
-		if p.enabled() || p.mail.enabled() {
+		// Importerede historiske bøder (import_fines) giver ingen mail/push
+		if (p.enabled() || p.mail.enabled()) && !e.Record.GetBool("imported") {
 			fine := e.Record
 			routine.FireAndForget(func() { p.notifyFine(app, fine) })
 		}
