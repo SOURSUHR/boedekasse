@@ -152,7 +152,7 @@ Der er to måder at give adgang på. Er ingen af dem slået til, svarer `/mcp` m
 2. I claude.ai: *Settings → Connectors → Add custom connector*. Navn `Bødekassen`, URL `https://xn--bdekasse-54a.com/mcp`. Lad *OAuth Client ID/Secret* stå tomme.
 3. Tryk *Connect*. Bødekassens login-side åbner. Log ind med din administrator-bruger fra appen, og tryk **Giv adgang**.
 
-Det virker på samme måde i Claude Desktop, Claude Code (`claude mcp add --transport http boedekasse https://xn--bdekasse-54a.com/mcp`) og andre klienter, der understøtter MCP-OAuth.
+Det virker på samme måde i Claude Desktop og andre klienter, der understøtter MCP-OAuth. **Claude Code** får serveren automatisk fra repoets `.mcp.json`: godkend den, når Claude Code spørger, og kør `/mcp` → *boedekasse* → *Authenticate* for at logge ind.
 
 - Kun **aktive brugere med rollen admin** kan give adgang. Det tjekkes ved hvert kald, så adgangen stopper med det samme, hvis brugeren deaktiveres eller mister admin-rollen.
 - Bøder og indbetalinger oprettet via MCP registreres i den indloggede administrators navn.
