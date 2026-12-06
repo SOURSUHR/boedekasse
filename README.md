@@ -189,6 +189,7 @@ Tokenet giver fuld administratoradgang, så behandl det som en adgangskode. Skif
 | `give_fine` | Giv bøde til én eller flere spillere (beløb/point beregnes fra taksten) |
 | `register_payment` | Registrér indbetaling |
 | `import_mobilepay` | Registrér indbetalinger og udgifter fra et MobilePay Box-udtræk (se nedenfor) |
+| `import_fines` | Importér historiske bøder (fx fra det gamle regneark) med oprindelig dato – uden mail/push, dubletter springes over |
 | `list_expenses` / `add_expense` / `delete_expense` | Kassens udgifter og kassebeholdning |
 
 Spillere kan angives med id, fulde navn, trøjenummer (`#7`) eller mobilnummer – fx *"Giv #7 og Peter Madsen en Ø05"*.

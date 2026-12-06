@@ -1191,6 +1191,133 @@ const TOOLS = [
       }
     },
   },
+  {
+    name: "import_fines",
+    title: "Importér historiske bøder",
+    description:
+      "Importerer gamle bøder (fx fra det tidligere regneark) med deres oprindelige dato. " +
+      "Beløb og point beregnes ud fra taksten. Der sendes INGEN mail eller push til spillerne. " +
+      "Bøder der allerede findes (samme spiller, takst og dag) springes over, så importen kan køres igen. " +
+      "Kør altid først med dry_run=true (standard) og vis resultatet; kør så med dry_run=false.",
+    annotations: WRITE,
+    inputSchema: {
+      type: "object",
+      required: ["fines"],
+      properties: {
+        fines: {
+          type: "array",
+          minItems: 1,
+          maxItems: 500,
+          items: {
+            type: "object",
+            required: ["player", "fine_type", "date"],
+            properties: {
+              player: { type: "string", description: "Id, fulde navn, trøjenummer eller mobilnummer." },
+              fine_type: { type: "string", description: "Kode (fx Ø01) eller id." },
+              date: { type: "string", description: "Dato, fx 2026-08-11." },
+              quantity: { type: "integer", minimum: 1, description: "Standard: 1." },
+              comment: { type: "string" },
+            },
+          },
+        },
+        dry_run: { type: "boolean", description: "Vis kun hvad der ville ske. Standard: true." },
+      },
+    },
+    run(app, a, ctx) {
+      const list = Array.isArray(a.fines) ? a.fines : []
+      if (!list.length) fail("fines mangler.")
+      if (list.length > 500) fail("Højst 500 bøder ad gangen.")
+      const dryRun = a.dry_run !== false
+      const users = {}
+      const types = {}
+      const errors = []
+      const rows = []
+      list.forEach((f, i) => {
+        try {
+          const pRef = str(f.player)
+          const p = users[pRef] || (users[pRef] = findUser(app, pRef))
+          const tRef = str(f.fine_type)
+          const t = types[tRef] || (types[tRef] = findFineType(app, tRef))
+          let d = str(f.date)
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d)) d += "T12:00:00Z"
+          const date = dateArg(d, `fines[${i}].date`)
+          if (!date) fail(`fines[${i}].date mangler.`)
+          let qty = intArg(f.quantity, `fines[${i}].quantity`, { min: 1, max: 100, def: 1 })
+          if (!t.getBool("per_unit")) qty = 1
+          rows.push({ i, p, t, date, day: date.slice(0, 10), qty, comment: str(f.comment).slice(0, 500) })
+        } catch (err) {
+          errors.push({ row: i, error: String((err && err.message) || err) })
+        }
+      })
+      if (errors.length) return { dry_run: true, errors, note: "Ret fejlene og prøv igen. Intet er importeret." }
+
+      // Hvor mange findes allerede pr. (spiller, takst, dag, antal)?
+      const existing = {}
+      const out = []
+      rows.forEach((r) => {
+        const key = `${r.p.id}|${r.t.id}|${r.day}|${r.qty}`
+        if (existing[key] === undefined) {
+          const recs = app.findRecordsByFilter(
+            "fines",
+            "player = {:p} && fine_type = {:t} && quantity = {:q} && date >= {:a} && date <= {:b}",
+            "",
+            0,
+            0,
+            { p: r.p.id, t: r.t.id, q: r.qty, a: r.day + " 00:00:00.000Z", b: r.day + " 23:59:59.999Z" },
+          )
+          existing[key] = recs.length
+        }
+        const skip = existing[key] > 0
+        if (skip) existing[key]--
+        out.push({
+          r,
+          status: skip ? "findes allerede" : "importeres",
+          player: r.p.getString("name"),
+          code: r.t.getString("code"),
+          date: r.day,
+          quantity: r.qty,
+          amount_kr: r.t.getInt("amount") * r.qty,
+          points: r.t.getInt("points") * r.qty,
+        })
+      })
+
+      const todo = out.filter((o) => o.status === "importeres")
+      if (!dryRun) {
+        app.runInTransaction((tx) => {
+          const col = tx.findCollectionByNameOrId("fines")
+          todo.forEach((o) => {
+            const f = new Record(col)
+            f.set("player", o.r.p.id)
+            f.set("fine_type", o.r.t.id)
+            f.set("quantity", o.r.qty)
+            f.set("date", o.r.date)
+            f.set("comment", o.r.comment)
+            f.set("imported", true)
+            if (ctx.user) f.set("issued_by", ctx.user.id)
+            tx.save(f)
+            o.id = f.id
+          })
+        })
+      }
+
+      const perPlayer = {}
+      todo.forEach((o) => {
+        const s = perPlayer[o.player] || (perPlayer[o.player] = { player: o.player, fines: 0, amount_kr: 0, points: 0 })
+        s.fines++
+        s.amount_kr += o.amount_kr
+        s.points += o.points
+      })
+      return {
+        dry_run: dryRun,
+        imported: dryRun ? 0 : todo.length,
+        to_import: todo.length,
+        skipped_existing: out.length - todo.length,
+        amount_kr: todo.reduce((n, o) => n + o.amount_kr, 0),
+        per_player: Object.values(perPlayer).sort((x, y) => y.amount_kr - x.amount_kr),
+        skipped: out.filter((o) => o.status !== "importeres").map((o) => ({ player: o.player, code: o.code, date: o.date })),
+      }
+    },
+  },
 ]
 
 const TOOLS_BY_NAME = {}
@@ -1218,6 +1345,7 @@ function mcpSummary(args) {
   }
   if (args.player_ids) bits.push(`spillere=${[].concat(args.player_ids).join(", ").slice(0, 120)}`)
   if (Array.isArray(args.transactions)) bits.push(`${args.transactions.length} transaktioner`)
+  if (Array.isArray(args.fines)) bits.push(`${args.fines.length} bøder`)
   if (args.dry_run) bits.push("dry_run")
   return bits.length ? ` (${bits.join(", ")})` : ""
 }
